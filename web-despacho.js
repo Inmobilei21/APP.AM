@@ -250,6 +250,16 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
         if (!conClave(req, res)) return true;
         leerCuerpo(req, 600000).then(d => json(res, 201, { creado: true, id: crearBorrador(d).id })).catch(fallo(res)); return true;
       }
+      // Corregir un borrador (solo borradores) desde la tarea semanal, con la clave.
+      const mb = requestPath.match(/^\/api\/web\/blog\/borrador\/([\w-]+)$/);
+      if (mb && req.method === "PUT") {
+        if (!conClave(req, res)) return true;
+        leerCuerpo(req, 600000).then(d => {
+          const { a } = buscar(mb[1]); if (a.estado === "publicado") throw error(409, "Ese artículo ya está publicado: se corrige desde la app.");
+          const g = guardarArticulo(mb[1], d, { comprobar: true });
+          json(res, 200, { guardado: true, id: g.id, titulo: g.titulo });
+        }).catch(fallo(res)); return true;
+      }
       if (requestPath === "/api/web/consulta" && req.method === "POST") {
         if (!conClave(req, res)) return true;
         leerCuerpo(req, MAX_TOTAL * 1.4 + 200000).then(nuevaConsulta).then(c => json(res, 201, { recibida: true, archivos: c.archivos })).catch(fallo(res)); return true;
