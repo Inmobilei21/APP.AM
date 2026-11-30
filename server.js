@@ -528,6 +528,8 @@ setInterval(checkDueTasks, 60 * 1000).unref?.();
 const presupuestos = require("./presupuestos")({ dataDirectory, davRequest, json, readJson, readBuffer, requireUser, cleanText, loadCollection, saveCollection, billingFile, notify: (type, payload) => push.notify(adminIds(), type, payload) });
 // Citas reservadas en la web (Cal.com): aviso a los administradores.
 const citasWeb = require("./citas-web")({ push, adminIds, json });
+// Documentos adjuntos del formulario de contacto de la web (carpeta «CONSULTAS WEB» y aviso).
+const webAdjuntos = require("./web-adjuntos")({ davRequest, push, adminIds, json });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 
 http.createServer((req, res) => {
@@ -540,6 +542,7 @@ http.createServer((req, res) => {
   }
   if (requestPath.startsWith("/api/push/") && push.handle(req, res, requestPath)) return;
   if (citasWeb.handle(req, res, requestPath)) return;
+  if (webAdjuntos.handle(req, res, requestPath)) return;
   // Agenda compartida del calendario (antes solo vivía en cada navegador)
   if (requestPath === "/api/calendario" && ["GET", "PUT"].includes(req.method)) {
     if (!requireUser(req, res)) return;
