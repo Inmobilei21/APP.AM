@@ -89,8 +89,10 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
   };
   const palabras = html => String(html || "").replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
   const resumen = a => ({ id: a.id, titulo: a.titulo, extracto: a.extracto, estado: a.estado, editado: a.editado, publicado: a.publicado || "",
-    minutos: Math.max(1, Math.round(palabras(a.html) / 200)), slug: a.slug, portada: a.portada || "" });
-  const detalle = a => ({ ...resumen(a), html: a.html });
+    minutos: Math.max(1, Math.round(palabras(a.html) / 200)), slug: a.slug, portada: a.portada || "", ocupado: Boolean(enCurso(a)) });
+  // Peticiones de cambios a la IA: se guardan en el artículo con su estado («en_curso», «hecho», «error»).
+  const enCurso = a => (a.peticiones || []).find(p => p.estado === "en_curso" && Date.now() - new Date(p.fecha).getTime() < 10 * 60e3);
+  const detalle = a => ({ ...resumen(a), html: a.html, peticiones: (a.peticiones || []).slice(-10).reverse(), ocupado: Boolean(enCurso(a)) });
   function buscar(id) { const lista = articulos(), a = lista.find(x => x.id === id); if (!a) throw error(404, "No se encuentra el artículo."); return { lista, a }; }
   function aplicar(a, { titulo, extracto, html, portada }) {
     if (titulo !== undefined) { const t = linea(titulo, 200); if (!t) throw error(400, "Falta el título."); a.titulo = t; }
@@ -99,7 +101,11 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     if (html !== undefined) { const h = limpiarHtml(html); if (!h.replace(/<[^>]+>/g, "").trim()) throw error(400, "El artículo quedaría vacío."); a.html = h; }
     a.editado = new Date().toISOString();
   }
-  function guardarArticulo(id, cambios) { const { lista, a } = buscar(id); aplicar(a, cambios); saveCollection(blogFile, lista); return a; }
+  function guardarArticulo(id, cambios, { comprobar = false } = {}) {
+    const { lista, a } = buscar(id);
+    if (comprobar && enCurso(a)) throw error(409, "La IA está haciendo cambios en este artículo. Espere a que termine para guardar.");
+    aplicar(a, cambios); saveCollection(blogFile, lista); return a;
+  }
   function crearBorrador(d) {
     const lista = articulos();
     const a = { id: nuevoId(), slug: "", titulo: "", tituloSeo: "", extracto: "", html: "", portada: "", estado: "borrador", creado: new Date().toISOString(), publicado: "", editado: "" };
@@ -112,6 +118,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
   function publicar(id, user) {
     const { lista, a } = buscar(id);
     if (!a.titulo) throw error(400, "Falta el título.");
+    if (enCurso(a)) throw error(409, "La IA está haciendo cambios en este artículo. Espere a que termine para publicarlo.");
     const primera = a.estado !== "publicado";
     a.estado = "publicado";
     if (!a.publicado) a.publicado = new Date().toISOString();
@@ -145,8 +152,32 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     if (datos.stop_reason === "max_tokens") throw error(502, "El artículo es demasiado largo para cambiarlo de una vez. Pida cambios más concretos.");
     const salida = (datos.content || []).filter(b => b.type === "text").map(b => b.text).join("");
     let res; try { res = JSON.parse(salida); } catch { throw error(502, "La IA no devolvió el artículo completo. Inténtelo otra vez."); }
-    const nuevo = guardarArticulo(a.id, { titulo: res.titulo, extracto: res.extracto, html: res.html });
-    return { ...detalle(nuevo), cambios: linea(res.resumen, 400) };
+    guardarArticulo(a.id, { titulo: res.titulo, extracto: res.extracto, html: res.html });
+    return linea(res.resumen, 400);
+  }
+  // La petición se apunta, se contesta enseguida y la IA trabaja en segundo plano: aunque se cierre la app,
+  // el cambio se termina, queda en el historial del artículo y llega un aviso al que lo pidió.
+  function pedirCambios(id, instrucciones, user) {
+    const { lista, a } = buscar(id);
+    if (enCurso(a)) throw error(409, "La IA ya está haciendo otros cambios en este artículo. Espere a que termine.");
+    const p = { id: nuevoId(), fecha: new Date().toISOString(), instrucciones, estado: "en_curso", resumen: "", por: user.name };
+    a.peticiones = [...(a.peticiones || []), p].slice(-30);
+    saveCollection(blogFile, lista);
+    const terminar = (cambios) => {
+      const { lista: l2, a: a2 } = buscar(id), q = (a2.peticiones || []).find(x => x.id === p.id);
+      if (q) Object.assign(q, cambios, { terminado: new Date().toISOString() });
+      saveCollection(blogFile, l2);
+      return a2;
+    };
+    cambiosIa(a, instrucciones).then(resumenIa => {
+      const a2 = terminar({ estado: "hecho", resumen: resumenIa });
+      push.notify(user.id, "web", { title: "Cambios hechos en el artículo", body: `${a2.titulo}${resumenIa ? ` · ${resumenIa}` : ""}`.slice(0, 280), url: "/", tag: `ia-${id}` });
+    }).catch(e => {
+      console.error("Blog IA:", e.message);
+      const a2 = terminar({ estado: "error", resumen: e.message || "No se pudieron hacer los cambios." });
+      push.notify(user.id, "web", { title: "No se pudieron hacer los cambios", body: `${a2.titulo} · ${e.message || ""}`.slice(0, 280), url: "/", tag: `ia-${id}` });
+    });
+    return detalle(buscar(id).a);
   }
 
   // ------------------------------------------------------------------ Consultas
@@ -258,7 +289,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
       const [, id, accion] = m;
       try {
         if (!accion && req.method === "GET") { json(res, 200, detalle(buscar(id).a)); return true; }
-        if (!accion && req.method === "PUT") { readJson(req, 600000).then(d => json(res, 200, detalle(guardarArticulo(id, d)))).catch(err); return true; }
+        if (!accion && req.method === "PUT") { readJson(req, 600000).then(d => json(res, 200, detalle(guardarArticulo(id, d, { comprobar: true })))).catch(err); return true; }
         if (!accion && req.method === "DELETE") {
           const { lista, a } = buscar(id); if (a.estado === "publicado") throw error(400, "Primero retírelo de la web.");
           saveCollection(blogFile, lista.filter(x => x !== a)); json(res, 200, { borrado: true }); return true;
@@ -266,8 +297,8 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
         if (accion === "ia" && req.method === "POST") {
           readJson(req, 20000).then(d => {
             const instrucciones = texto(d.instrucciones, 4000); if (!instrucciones) throw error(400, "Escriba qué quiere cambiar.");
-            return cambiosIa(buscar(id).a, instrucciones);
-          }).then(r => json(res, 200, r)).catch(err); return true;
+            json(res, 202, pedirCambios(id, instrucciones, user));
+          }).catch(err); return true;
         }
         if (accion === "publicar" && req.method === "POST") { json(res, 200, detalle(publicar(id, user))); return true; }
         if (accion === "retirar" && req.method === "POST") {

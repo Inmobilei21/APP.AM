@@ -36,6 +36,9 @@
 .wd-ia{margin-top:16px;padding:16px 18px;border-radius:14px;background:linear-gradient(135deg,#f7f2ea,#fbf8f3);border:1px solid #e7ddcf}
 .wd-ia strong{display:block;color:#0b2340;margin-bottom:4px}.wd-ia textarea{width:100%;min-height:84px;margin:8px 0 10px;padding:11px 13px;border:1.5px solid #e7ddcf;border-radius:12px;font-size:14.5px;line-height:1.45;font-family:inherit;background:#fff}
 .wd-fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.wd-estado{font-size:13px;color:var(--muted)}.wd-estado.ok{color:#1f7a4d}.wd-estado.mal{color:#b42318}
+.wd-hist ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}.wd-hist-tit{margin:14px 0 0;font-weight:700;font-size:13px;color:#0b2340}
+.wd-hist li{display:grid;gap:2px;padding:10px 12px;border-radius:10px;background:#fff;border:1px solid #e7ddcf;font-size:13.5px}.wd-hist small{color:var(--muted);font-size:12px}
+.wd-hist-est{font-weight:700;font-size:12.5px}.wd-hist li.hecho .wd-hist-est{color:#1f7a4d}.wd-hist li.error .wd-hist-est{color:#b42318}.wd-hist li.en_curso .wd-hist-est{color:#94713e}
 .wd-botones{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.wd-botones .wd-izq{margin-right:auto}
 .wd-peligro{border:1px solid #f1c4bf;background:#fff;color:#b42318;border-radius:10px;padding:9px 14px;font:inherit;cursor:pointer}
 @media(max-width:760px){.wd-campos input,.wd-campos textarea,.wd-ia textarea,.wd-art,.wd-campos input[data-wd-titulo]{font-size:16px}.wd-panel{padding:16px}.wd-item{grid-template-columns:1fr}.wd-botones>*{flex:1}.wd-art{padding:14px;max-height:none}.wd-acc .wd-ok{margin-left:0}}`;
@@ -105,7 +108,7 @@
 
   /* ---------- Blog ---------- */
   function dibujarBlog(){
-    const item=a=>`<button type="button" class="wd-item" data-wd-art="${esc(a.id)}"><strong>${esc(a.titulo)}</strong><b>${a.estado==="publicado"?"Editar ›":"Revisar ›"}</b>${a.extracto?`<p>${esc(a.extracto)}</p>`:""}<small>${a.estado==="publicado"?`Publicado el ${esc(dia(a.publicado))}`:`Editado ${esc(fecha(a.editado))}`} · ${a.minutos} min de lectura</small></button>`;
+    const item=a=>`<button type="button" class="wd-item" data-wd-art="${esc(a.id)}"><strong>${esc(a.titulo)}${a.ocupado?'<span class="wd-tag nueva">⏳ La IA está haciendo cambios</span>':""}</strong><b>${a.estado==="publicado"?"Editar ›":"Revisar ›"}</b>${a.extracto?`<p>${esc(a.extracto)}</p>`:""}<small>${a.estado==="publicado"?`Publicado el ${esc(dia(a.publicado))}`:`Editado ${esc(fecha(a.editado))}`} · ${a.minutos} min de lectura</small></button>`;
     const b=blog.borradores||[],pub=blog.publicados||[];
     const p=montar(`<div class="wd-bloque"><h3>Borradores para revisar</h3>${b.length?`<div class="wd-lista">${b.map(item).join("")}</div>`:'<p class="wd-vacio">No hay borradores. Cada lunes llega uno nuevo y le avisamos en la app.</p>'}</div>
       <div class="wd-bloque"><h3>Publicados en la web</h3>${pub.length?`<div class="wd-lista">${pub.map(item).join("")}</div>`:'<p class="wd-vacio">Aún no hay artículos publicados.</p>'}</div>`);
@@ -124,7 +127,8 @@
       </div>
       <div class="wd-ia"><strong>✨ ¿Quiere que cambie algo?</strong><span class="wd-ayuda">Escríbalo con sus palabras, por ejemplo: «quita el apartado de Verifactu», «añade que la oficina cierra en agosto» o «hazlo más corto».</span>
         <textarea data-wd-instr placeholder="Escriba aquí los cambios…"></textarea>
-        <div class="wd-fila"><button type="button" class="secondary-button" data-wd-ia>Pedir cambios a la IA</button><span class="wd-estado" data-wd-ia-estado></span></div></div>
+        <div class="wd-fila"><button type="button" class="secondary-button" data-wd-ia>Pedir cambios a la IA</button><span class="wd-estado" data-wd-ia-estado></span></div>
+        <div class="wd-hist" data-wd-hist></div></div>
       <div class="wd-botones">${publicado?'<button type="button" class="wd-peligro wd-izq" data-wd-retirar>Retirar de la web</button>':'<button type="button" class="wd-peligro wd-izq" data-wd-borrar>Descartar borrador</button>'}<button type="button" class="secondary-button" data-wd-guardar>Guardar${publicado?" (sin publicar)":" cambios"}</button><button type="button" class="primary blue-button" data-wd-publicar>${publicado?"Guardar y actualizar en la web":"Publicar en la web"}</button></div>`);
     if(!p)return;
     const q=s=>p.querySelector(s),titulo=q("[data-wd-titulo]"),extracto=q("[data-wd-extracto]"),portada=q("[data-wd-portada]"),cuerpo=q("[data-wd-cuerpo]"),guardado=q("[data-wd-guardado]");
@@ -138,13 +142,32 @@
     const salir=()=>{abierto=null;render()};
     q("[data-wd-volver]").addEventListener("click",()=>{if(sucio&&!confirm("Hay cambios sin guardar. ¿Salir sin guardarlos?"))return;salir()});
     q("[data-wd-guardar]").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;try{await guardar()}catch(err){guardado.className="wd-estado mal";guardado.textContent=err.message}finally{b.disabled=false}});
-    q("[data-wd-ia]").addEventListener("click",async e=>{
-      const b=e.currentTarget,est=q("[data-wd-ia-estado]"),instr=q("[data-wd-instr]").value.trim();
+    // Cambios pedidos a la IA: se hacen en el servidor aunque se cierre la app; aquí se ve su estado y su historial.
+    const est=q("[data-wd-ia-estado]"),botonIa=q("[data-wd-ia]");
+    const historial=n=>{const h=q("[data-wd-hist]"),l=n.peticiones||[];h.innerHTML=l.length?`<p class="wd-hist-tit">Cambios pedidos</p><ul>${l.map(x=>`<li class="${x.estado}"><span class="wd-hist-est">${x.estado==="hecho"?"✓ Hecho":x.estado==="error"?"✗ No se pudo":"⏳ Haciéndolo…"}</span><span class="wd-hist-txt">«${esc(x.instrucciones)}»</span>${x.resumen?`<small>${esc(x.resumen)}</small>`:""}<small>${esc(fecha(x.fecha))}${x.por?` · ${esc(x.por)}`:""}</small></li>`).join("")}</ul>`:""};
+    const bloquear=on=>{[titulo,extracto,portada].forEach(el=>el.disabled=on);cuerpo.contentEditable=on?"false":"true";cuerpo.style.opacity=on?".55":"";["[data-wd-guardar]","[data-wd-publicar]"].forEach(s=>q(s).disabled=on);botonIa.disabled=on};
+    let esperando=false;
+    async function esperar(){
+      if(esperando)return;esperando=true;bloquear(true);est.className="wd-estado";est.textContent="⏳ La IA está haciendo los cambios… Puede salir de esta pantalla: le avisaremos al terminar.";
+      while(abierto===id){
+        await new Promise(r=>setTimeout(r,4000));if(abierto!==id)break;
+        let n;try{n=await apiJson(ruta)}catch{continue}
+        historial(n);if(n.ocupado)continue;
+        pintar(n);bloquear(false);const u=(n.peticiones||[])[0];
+        if(u&&u.estado==="hecho"){est.className="wd-estado ok";est.textContent=`✓ Cambios hechos. ${u.resumen||""} Revíselos antes de ${publicado?"actualizar":"publicar"}.`;guardado.className="wd-estado ok";guardado.textContent="Guardado";cuerpo.scrollTop=0}
+        else{est.className="wd-estado mal";est.textContent=`✗ ${u?.resumen||"No se pudieron hacer los cambios."}`}
+        break;
+      }
+      esperando=false;
+    }
+    historial(d);if(d.ocupado)esperar();
+    botonIa.addEventListener("click",async()=>{
+      const instr=q("[data-wd-instr]").value.trim();
       if(!instr){est.className="wd-estado mal";est.textContent="Escriba primero qué quiere cambiar.";return}
-      b.disabled=true;est.className="wd-estado";est.textContent="La IA está reescribiendo el artículo… (puede tardar 1–2 minutos)";
+      botonIa.disabled=true;
       try{if(sucio)await guardar();const n=await apiJson(`${ruta}/ia`,{method:"POST",body:JSON.stringify({instrucciones:instr})});
-        pintar(n);q("[data-wd-instr]").value="";est.className="wd-estado ok";est.textContent=`Hecho. ${n.cambios||""} Revíselo antes de ${publicado?"actualizarlo":"publicarlo"}.`;guardado.className="wd-estado ok";guardado.textContent="Guardado";cuerpo.scrollTop=0}
-      catch(err){est.className="wd-estado mal";est.textContent=err.message}finally{b.disabled=false}});
+        q("[data-wd-instr]").value="";historial(n);esperar()}
+      catch(err){est.className="wd-estado mal";est.textContent=err.message;botonIa.disabled=false}});
     q("[data-wd-publicar]").addEventListener("click",async e=>{
       if(!confirm(publicado?`¿Guardar los cambios y actualizar «${titulo.value.trim()}» en la web?`:`¿Publicar «${titulo.value.trim()}» en www.propymesasesores.es?`))return;
       const b=e.currentTarget;b.disabled=true;guardado.className="wd-estado";guardado.textContent=publicado?"Actualizando…":"Publicando…";
