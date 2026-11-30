@@ -115,6 +115,12 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     push.notify(adminIds(null), "web", { title: "Borrador nuevo para revisar", body: `${a.titulo} · Gestión › Web › Blog`, url: "/", tag: `borrador-${a.id}` });
     return a;
   }
+  // Avisa a la web para que el blog se actualice al momento (si no, lo recoge en 5 minutos).
+  const WEB = (process.env.WEB_PROPYMES_URL || "https://www.propymesasesores.es").replace(/\/+$/, "");
+  function avisarWeb() {
+    if (!clave) return;
+    fetch(`${WEB}/api/blog/actualizar`, { method: "POST", headers: { "X-Web-Clave": clave }, signal: AbortSignal.timeout(10e3) }).catch(() => {});
+  }
   function publicar(id, user) {
     const { lista, a } = buscar(id);
     if (!a.titulo) throw error(400, "Falta el título.");
@@ -125,6 +131,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     if (!a.slug) a.slug = slugDe(a.titulo, new Set(lista.filter(x => x !== a).map(x => x.slug)));
     a.editado = new Date().toISOString();
     saveCollection(blogFile, lista);
+    avisarWeb();
     push.notify(adminIds(null), "web", { title: primera ? "Artículo publicado en la web" : "Artículo actualizado en la web", body: `${a.titulo} · ${user.name}`, url: "/", tag: `post-${a.id}` });
     return a;
   }
@@ -313,7 +320,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
         }
         if (accion === "publicar" && req.method === "POST") { json(res, 200, detalle(publicar(id, user))); return true; }
         if (accion === "retirar" && req.method === "POST") {
-          const { lista, a } = buscar(id); a.estado = "borrador"; a.editado = new Date().toISOString(); saveCollection(blogFile, lista); json(res, 200, detalle(a)); return true;
+          const { lista, a } = buscar(id); a.estado = "borrador"; a.editado = new Date().toISOString(); saveCollection(blogFile, lista); avisarWeb(); json(res, 200, detalle(a)); return true;
         }
       } catch (e) { err(e); return true; }
       json(res, 405, { error: "Método no permitido" }); return true;
