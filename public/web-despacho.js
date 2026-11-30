@@ -27,18 +27,18 @@
 .wd-item:hover{border-color:#c9a46e;background:#fff}.wd-item strong{font-size:15.5px}.wd-item small{color:var(--muted)}.wd-item p{grid-column:1/-1;margin:0;color:#4b556b;font-size:13.5px}.wd-item b{font-weight:600;color:#0b2340;white-space:nowrap}
 .wd-top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
 .wd-campos{display:grid;gap:12px}.wd-campos label{display:grid;gap:6px;font-weight:600;font-size:13px;color:#0b2340}
-.wd-campos input,.wd-campos textarea{width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font:15px/1.45 inherit;font-family:inherit;background:#fbfaf7}
+.wd-campos input,.wd-campos textarea{width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:12px;font-size:15px;line-height:1.45;font-family:inherit;background:#fbfaf7}
 .wd-campos input[data-wd-titulo]{font-size:17px;font-weight:600}.wd-cuenta{font-weight:500;color:var(--muted);font-size:12px}.wd-cuenta.mal{color:#b42318}
 .wd-art{min-height:340px;max-height:62vh;overflow:auto;padding:18px 22px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font:15.5px/1.7 Georgia,"Times New Roman",serif;color:#1c2433;outline:none}
 .wd-art:focus{border-color:#c9a46e;box-shadow:0 0 0 4px rgba(201,164,110,.15)}.wd-art h2{font-size:21px;margin:22px 0 8px;color:#0b2340}.wd-art h3{font-size:18px;margin:18px 0 6px;color:#0b2340}
 .wd-art p{margin:0 0 12px}.wd-art ul,.wd-art ol{margin:0 0 12px;padding-left:22px}.wd-art li{margin:4px 0}.wd-art a{color:#14345c}
 .wd-ayuda{margin:4px 0 0;color:var(--muted);font-size:12.5px;font-weight:400}
 .wd-ia{margin-top:16px;padding:16px 18px;border-radius:14px;background:linear-gradient(135deg,#f7f2ea,#fbf8f3);border:1px solid #e7ddcf}
-.wd-ia strong{display:block;color:#0b2340;margin-bottom:4px}.wd-ia textarea{width:100%;min-height:84px;margin:8px 0 10px;padding:11px 13px;border:1.5px solid #e7ddcf;border-radius:12px;font:14.5px/1.45 inherit;font-family:inherit;background:#fff}
+.wd-ia strong{display:block;color:#0b2340;margin-bottom:4px}.wd-ia textarea{width:100%;min-height:84px;margin:8px 0 10px;padding:11px 13px;border:1.5px solid #e7ddcf;border-radius:12px;font-size:14.5px;line-height:1.45;font-family:inherit;background:#fff}
 .wd-fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.wd-estado{font-size:13px;color:var(--muted)}.wd-estado.ok{color:#1f7a4d}.wd-estado.mal{color:#b42318}
 .wd-botones{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}.wd-botones .wd-izq{margin-right:auto}
 .wd-peligro{border:1px solid #f1c4bf;background:#fff;color:#b42318;border-radius:10px;padding:9px 14px;font:inherit;cursor:pointer}
-@media(max-width:760px){.wd-panel{padding:16px}.wd-item{grid-template-columns:1fr}.wd-botones>*{flex:1}.wd-art{padding:14px;max-height:none}.wd-acc .wd-ok{margin-left:0}}`;
+@media(max-width:760px){.wd-campos input,.wd-campos textarea,.wd-ia textarea,.wd-art,.wd-campos input[data-wd-titulo]{font-size:16px}.wd-panel{padding:16px}.wd-item{grid-template-columns:1fr}.wd-botones>*{flex:1}.wd-art{padding:14px;max-height:none}.wd-acc .wd-ok{margin-left:0}}`;
   const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
   /* ---------- Pestaña y panel en Gestión ---------- */
