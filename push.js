@@ -13,7 +13,8 @@ const TYPES = {
   vencimientos: "Tareas por cumplir (cada mañana a las 9:00)",
   facturacion: "Trabajos para facturar",
   presupuestos: "Presupuestos aceptados",
-  sugerencias: "Sugerencias del equipo"
+  sugerencias: "Sugerencias del equipo",
+  citas: "Citas reservadas en la web"
 };
 
 module.exports = function ({ dataDirectory, json, readJson, requireUser, subject = "mailto:info@asesoriamolinero.es" }) {
