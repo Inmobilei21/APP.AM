@@ -252,6 +252,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
       }
       // Corregir un borrador (solo borradores) desde la tarea semanal, con la clave.
       const mb = requestPath.match(/^\/api\/web\/blog\/borrador\/([\w-]+)$/);
+      if (mb && req.method === "GET") { if (!conClave(req, res)) return true; try { json(res, 200, detalle(buscar(mb[1]).a)); } catch (e) { fallo(res)(e); } return true; }
       if (mb && req.method === "PUT") {
         if (!conClave(req, res)) return true;
         leerCuerpo(req, 600000).then(d => {
