@@ -15,7 +15,8 @@ const TYPES = {
   presupuestos: "Presupuestos aceptados",
   sugerencias: "Sugerencias del equipo",
   citas: "Citas reservadas en la web",
-  consultas: "Consultas de la web con documentos"
+  consultas: "Consultas de la web con documentos",
+  web: "Blog de la web: artículos y borradores para revisar"
 };
 
 module.exports = function ({ dataDirectory, json, readJson, requireUser, subject = "mailto:info@asesoriamolinero.es" }) {

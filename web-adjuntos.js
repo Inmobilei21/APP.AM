@@ -3,6 +3,8 @@
 // X-Web-Clave (variable WEB_ADJUNTOS_CLAVE, la misma en los dos servicios de Railway).
 // Se guardan en el servidor de archivos, en «CONSULTAS WEB/<fecha hora> <nombre>/», junto a un
 // consulta.txt con los datos del formulario, y se avisa a los administradores (aviso «consultas»).
+// Con la misma clave, POST /api/web/aviso { titulo, texto } envía un aviso «web» a los administradores:
+// artículo nuevo publicado en el blog, borradores listos para revisar, etc.
 "use strict";
 const crypto = require("crypto");
 
@@ -84,8 +86,28 @@ module.exports = function createWebAdjuntos({ davRequest, push, adminIds, json, 
     return { guardado: true, carpeta: ruta, archivos: listos.map(a => a.guardado) };
   }
 
+  function aviso(req, res) {
+    const trozos = []; let tam = 0;
+    req.on("data", c => { tam += c.length; if (tam <= 16384) trozos.push(c); });
+    req.on("end", () => {
+      let d;
+      try { d = JSON.parse(Buffer.concat(trozos).toString("utf8")); } catch { json(res, 400, { error: "Datos no válidos" }); return; }
+      const titulo = limpio(d.titulo, 120);
+      if (!titulo) { json(res, 400, { error: "Falta el título" }); return; }
+      push.notify(adminIds(null), "web", { title: titulo, body: limpio(d.texto, 280), url: "/", tag: `web-${limpio(d.etiqueta, 80) || Date.now()}` });
+      json(res, 200, { avisado: true });
+    });
+    req.on("error", () => json(res, 400, { error: "Error de lectura" }));
+  }
+
   return {
     handle(req, res, requestPath) {
+      if (requestPath === "/api/web/aviso") {
+        if (req.method !== "POST") { json(res, 405, { error: "Solo POST" }); return true; }
+        if (!clave) { json(res, 503, { error: "Falta WEB_ADJUNTOS_CLAVE" }); return true; }
+        if (!claveValida(req.headers["x-web-clave"])) { json(res, 401, { error: "No autorizado" }); return true; }
+        aviso(req, res); return true;
+      }
       if (requestPath !== "/api/web/adjuntos") return false;
       if (req.method !== "POST") { json(res, 405, { error: "Solo POST" }); return true; }
       if (!clave) { json(res, 503, { error: "Falta WEB_ADJUNTOS_CLAVE" }); return true; }
