@@ -15,7 +15,7 @@ const TYPES = {
   presupuestos: "Presupuestos aceptados",
   sugerencias: "Sugerencias del equipo",
   citas: "Citas reservadas en la web",
-  consultas: "Consultas de la web con documentos",
+  consultas: "Consultas y candidaturas de la web",
   web: "Blog de la web: artículos y borradores para revisar"
 };
 
