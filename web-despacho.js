@@ -121,6 +121,12 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     if (!clave) return;
     fetch(`${WEB}/api/blog/actualizar`, { method: "POST", headers: { "X-Web-Clave": clave }, signal: AbortSignal.timeout(10e3) }).catch(() => {});
   }
+  // Avisa a los clientes con cuenta en la app de ProPymes (los que tengan activado ese aviso).
+  function avisarClientesPP(aviso) {
+    const pp = (process.env.PP_APP_URL || "https://app.propymesasesores.es").replace(/\/+$/, ""), claveP = process.env.PP_PUENTE_CLAVE;
+    if (!claveP) return;
+    fetch(`${pp}/api/puente/avisos-clientes`, { method: "POST", headers: { "Content-Type": "application/json", "X-Clave": claveP }, body: JSON.stringify(aviso), signal: AbortSignal.timeout(10e3) }).catch(() => {});
+  }
   function publicar(id, user) {
     const { lista, a } = buscar(id);
     if (!a.titulo) throw error(400, "Falta el título.");
@@ -132,6 +138,7 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
     a.editado = new Date().toISOString();
     saveCollection(blogFile, lista);
     avisarWeb();
+    if (primera) avisarClientesPP({ tipo: "blog", titulo: "Nuevo artículo en el blog", texto: a.titulo });
     push.notify(adminIds(null), "web", { title: primera ? "Artículo publicado en la web" : "Artículo actualizado en la web", body: `${a.titulo} · ${user.name}`, url: "/", tag: `post-${a.id}` });
     return a;
   }

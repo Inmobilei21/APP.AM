@@ -862,6 +862,11 @@ http.createServer((req, res) => {
       return json(res, 200, { read: true });
     }).catch(() => json(res, 400, { error: "No se pudo marcar la conversación como leída." }));
   }
+  // Fotos de perfil de los clientes (las ponen ellos en la app de ProPymes): carpeta → fecha.
+  if (requestPath === "/api/fotos-clientes" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    try { return json(res, 200, JSON.parse(fs.readFileSync(path.join(dataDirectory, "fotos-clientes.json"), "utf8")) || {}); } catch { return json(res, 200, {}); }
+  }
   // Puente con ProPymes: la app de PP usa el servidor de archivos a través de esta app (solo CLIENTES/…).
   // Con la clave compartida PP_PUENTE_CLAVE. Cuerpo: { method, path, depth, contentType, data (base64) }.
   if (requestPath === "/api/puente/dav" && req.method === "POST") {
@@ -869,9 +874,11 @@ http.createServer((req, res) => {
     if (!clave || dada.length !== Buffer.byteLength(clave) || !crypto.timingSafeEqual(dada, Buffer.from(clave))) { req.resume(); return json(res, 403, { error: "No autorizado." }); }
     return readJson(req, 30 * 1024 * 1024).then(async input => {
       const method = String(input.method || "").toUpperCase();
-      if (!["PROPFIND", "GET", "PUT", "MKCOL"].includes(method)) return json(res, 400, { error: "Operación no permitida." });
+      if (!["PROPFIND", "GET", "PUT", "MKCOL", "DELETE"].includes(method)) return json(res, 400, { error: "Operación no permitida." });
       let partes; try { partes = cleanDavPath(input.path); } catch { return json(res, 400, { error: "Ruta no válida." }); }
       if (partes[0] !== "CLIENTES" || partes.length < 2) return json(res, 403, { error: "Solo la carpeta CLIENTES." });
+      const esFoto = partes.length === 3 && partes[2] === ".foto-perfil.jpg";
+      if (method === "DELETE" && !esFoto) return json(res, 403, { error: "Solo se puede borrar la foto de perfil." });
       const headers = {};
       if (input.depth !== undefined) headers.Depth = String(input.depth) === "0" ? "0" : "1";
       if (input.contentType) headers["Content-Type"] = String(input.contentType).slice(0, 120);
@@ -880,6 +887,12 @@ http.createServer((req, res) => {
       if (method === "PUT") { const datos = Buffer.from(String(input.data || ""), "base64"); options.body = datos; headers["Content-Length"] = String(datos.length); }
       try {
         const r = await davRequest(partes.join("/"), options), cuerpo = Buffer.from(await r.arrayBuffer());
+        // Foto de perfil que pone el cliente desde la app de ProPymes: se apunta para mostrarla en su carpeta.
+        if (esFoto && (method === "PUT" || method === "DELETE")) {
+          const fotos = (() => { try { return JSON.parse(fs.readFileSync(path.join(dataDirectory, "fotos-clientes.json"), "utf8")) || {}; } catch { return {}; } })();
+          if (method === "PUT") fotos[partes[1]] = Date.now(); else delete fotos[partes[1]];
+          fs.mkdirSync(dataDirectory, { recursive: true }); fs.writeFileSync(path.join(dataDirectory, "fotos-clientes.json"), JSON.stringify(fotos));
+        }
         return json(res, 200, { status: r.status, contentType: r.headers.get("content-type") || "", data: cuerpo.toString("base64") });
       } catch (error) { return json(res, 200, { status: error.status || 502, error: error.message }); }
     }).catch(() => json(res, 400, { error: "Petición no válida." }));
