@@ -531,6 +531,7 @@ const presupuestos = require("./presupuestos")({ dataDirectory, davRequest, json
 const citasWeb = require("./citas-web")({ push, adminIds, json });
 // La web de ProPymes sin Wix: consultas y candidaturas de sus formularios, y su blog (Gestión › Web).
 const puentePP = require("./puente-pp")({ json, readJson, loadCollection, messagesFile, push, adminIds });
+const instagram = require("./instagram")({ dataDirectory, loadCollection, saveCollection, push, adminIds, json, readJson, requireUser });
 const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
 const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
@@ -548,6 +549,7 @@ http.createServer((req, res) => {
   if (citasWeb.handle(req, res, requestPath)) return;
   if (webDespacho.handle(req, res, requestPath)) return;
   if (portalClientes(req, res, requestPath)) return;
+  if (instagram(req, res, requestPath)) return;
   // Agenda compartida del calendario (antes solo vivía en cada navegador)
   if (requestPath === "/api/calendario" && ["GET", "PUT"].includes(req.method)) {
     if (!requireUser(req, res)) return;
