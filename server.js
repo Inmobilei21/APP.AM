@@ -136,7 +136,7 @@ function readJson(req, limit = 4096) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", chunk => { body += chunk;if (body.length > limit) reject(new Error("Payload too large")); });
-    req.on("end", () => { try { resolve(JSON.parse(body || "{}")); } catch (error) { reject(error); } });
+    req.on("end", () => { try { resolve(Object.assign(JSON.parse(body || "{}"), req.ppForzar || {})); } catch (error) { reject(error); } });
     req.on("error", reject);
   });
 }
@@ -213,6 +213,7 @@ function cookieValue(req, name) {
   return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
 }
 function currentUser(req) {
+  if (req.ppCliente) return req.ppCliente;
   const token = cookieValue(req, "app_am_session"), session = sessions.get(token);
   if (!session) return null;
   if (session.expires < Date.now()) { sessions.delete(token);saveSessions();return null; }
@@ -529,12 +530,14 @@ const presupuestos = require("./presupuestos")({ dataDirectory, davRequest, json
 // Citas reservadas en la web (Cal.com): aviso a los administradores.
 const citasWeb = require("./citas-web")({ push, adminIds, json });
 // La web de ProPymes sin Wix: consultas y candidaturas de sus formularios, y su blog (Gestión › Web).
+const puentePP = require("./puente-pp")({ json, readJson, loadCollection, messagesFile, push, adminIds });
 const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
 const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 
 http.createServer((req, res) => {
   const requestPath = req.url.split("?")[0];
+  if (puentePP(req, res, requestPath)) return;
   if (requestPath === "/api/changes" && req.method === "GET") { if (!requireUser(req, res)) return;return json(res, 200, changes); }
   // Escrituras que avisan a las demás pantallas abiertas (cuando terminan).
   if (["POST", "PUT", "DELETE"].includes(req.method)) {
