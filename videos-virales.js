@@ -60,6 +60,11 @@ module.exports = function createVideosVirales({ webdavBaseUrl, davHeaders }) {
         log(`proyecto ${p.nombre}:`, fs1.map(e => e.nombre + (e.carpeta ? "/" : ` (${e.tam})`)).join(" · "));
         for (const c of fs1.filter(e => e.carpeta)) { try { log(`  ${p.nombre}/${c.nombre}:`, (await listar(["marcas", "propymes", "proyectos", p.nombre, c.nombre])).map(e => e.nombre + (e.carpeta ? "/" : ` (${e.tam})`)).join(" · ")); } catch {} }
       }
+      try {
+        const sal = await listar(["marcas", "propymes", "salida"]);
+        log("SALIDA propymes:", sal.map(e => e.nombre + (e.carpeta ? "/" : ` (${e.tam})`)).join(" · "));
+        for (const c of sal.filter(e => e.carpeta)) log(`SALIDA ${c.nombre}:`, (await listar(["marcas", "propymes", "salida", c.nombre])).map(e => e.nombre + (e.carpeta ? "/" : ` (${e.tam})`)).join(" · "));
+      } catch (e) { log("SALIDA:", e.message); }
       const docs = ["COMO-SE-HACE.md", "AGENTS.md", "maquina.md", "CLAUDE.md"];
       for (const d of docs) {
         try { const t = await leerTexto([d]); t.split("\n").forEach((l, i) => log(`${d}#${String(i + 1).padStart(3, "0")}| ${l}`)); } catch (e) { log(`${d}: ${e.message}`); }
@@ -71,7 +76,7 @@ module.exports = function createVideosVirales({ webdavBaseUrl, davHeaders }) {
       } catch {}
       try {
         const p = proyectos.find(e => e.carpeta);
-        if (p) for (const e of (await listar(["marcas", "propymes", "proyectos", p.nombre])).filter(e => !e.carpeta && /\.(md|txt|json|srt)$/i.test(e.nombre) && e.tam < 40000))
+        if (p) for (const e of (await listar(["marcas", "propymes", "proyectos", p.nombre])).filter(e => !e.carpeta && /^(guion\.txt|notas\.md|video\.json|subtitulos\.txt|efectos\.txt)$/i.test(e.nombre)))
           (await leerTexto(["marcas", "propymes", "proyectos", p.nombre, e.nombre], 20000)).split("\n").forEach((l, i) => log(`${p.nombre}/${e.nombre}#${String(i + 1).padStart(3, "0")}| ${l}`));
       } catch {}
       log("fin del diagnóstico");
