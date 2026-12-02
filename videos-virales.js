@@ -32,6 +32,15 @@ module.exports = function createVideosVirales({ webdavBaseUrl, davHeaders }) {
   // Diagnóstico al arrancar (VIDEOS_VIRALES_DIAG=1): estructura y documentos de la matriz en el registro.
   async function diagnostico() {
     const log = (...a) => console.log("[videos-virales]", ...a);
+    // Qué ve la app desde la raíz del servidor y desde su propia carpeta
+    log("WEBDAV_ROOT:", process.env.WEBDAV_ROOT || "(sin definir)", "· base:", webdavBaseUrl.replace(/\/\/[^/]*@/, "//"));
+    for (const [n, u] of [["raíz", `${webdavBaseUrl}/`], ["carpeta de la app", `${webdavBaseUrl}/${String(process.env.WEBDAV_ROOT || "").split("/").filter(Boolean).map(encodeURIComponent).join("/")}/`], ["Privada AMF/", `${webdavBaseUrl}/${encodeURIComponent("Privada AMF")}/`], ["videos-virales/", `${url([])}/`]]) {
+      try {
+        const r = await fetch(u, { method: "PROPFIND", headers: davHeaders({ Depth: "1", "Content-Type": "application/xml" }), body: PROPS, signal: AbortSignal.timeout(20000) });
+        const xml = await r.text();
+        log(`${n}: ${r.status}`, [...xml.matchAll(/<(?:[^:>]+:)?href[^>]*>([\s\S]*?)<\/(?:[^:>]+:)?href>/gi)].map(m => dec(m[1])).slice(0, 40).join(" · ").slice(0, 3000));
+      } catch (e) { log(`${n}: ${e.message}`); }
+    }
     try {
       const raiz = await listar([]);
       log("raíz:", raiz.map(e => e.nombre + (e.carpeta ? "/" : ` (${e.tam})`)).join(" · "));
