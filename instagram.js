@@ -120,19 +120,20 @@ module.exports = function createInstagram({ dataDirectory, loadCollection, saveC
       catch (e) { console.warn("[instagram]", e.message); const p = cambiar(id, p => ({ trabajando: false, error: e.message, estado: p.estado === "generando" ? "error" : p.estado === "publicando" ? "error" : p.estado })); if (p) avisar("Instagram: algo ha fallado", `${p.titulo} · ${e.message}`); }
     })();
   }
-  function generar({ blogId, tema, indicaciones }, user) {
+  function generar({ blogId, tema, indicaciones }, user, auto = false) {
     let articulo = null;
     if (blogId) { articulo = loadCollection(blogFile).find(a => a.id === blogId); if (!articulo) throw error(404, "No se encuentra ese artículo del blog."); }
-    tema = String(tema || "").trim().slice(0, 300);
+    tema = String(tema || "").trim().slice(0, auto ? 4000 : 300);
     if (!articulo && !tema) throw error(400, "Elige un artículo del blog o escribe un tema.");
-    const p = { id: nuevoId(), archivo: crypto.randomBytes(18).toString("hex"), titulo: articulo ? articulo.titulo : tema, origen: articulo ? { blogId: articulo.id } : { tema },
+    const p = { id: nuevoId(), archivo: crypto.randomBytes(18).toString("hex"), auto, titulo: articulo ? articulo.titulo : auto ? "Tema nuevo elegido por la IA" : tema, origen: articulo ? { blogId: articulo.id } : { tema: auto ? "" : tema },
       indicaciones: String(indicaciones || "").slice(0, 1000), estado: "generando", creado: new Date().toISOString(), por: user.name, guion: null, texto: "", hashtags: [], historial: [] };
     const l = lista(); l.unshift(p); guardar(l);
     trabajo(p.id, async () => {
       const g = await escribirGuion({ tema, articulo, indicaciones: p.indicaciones });
       cambiar(p.id, { guion: guionDe(g), texto: g.texto, hashtags: g.hashtags, titulo: g.gancho || p.titulo });
       await montar(p.id);
-    }, "Reel listo para revisar");
+      cambiar(p.id, x => x.origen?.tema === "" ? { origen: { tema: g.gancho } } : null);
+    }, auto ? "Nuevo reel preparado para revisar" : "Reel listo para revisar");
     return p;
   }
   async function publicar(id) {
@@ -151,8 +152,34 @@ module.exports = function createInstagram({ dataDirectory, loadCollection, saveC
     const pub = await ig(`${c.id}/media_publish`, { method: "POST", params: { creation_id: cont.id } });
     let enlace = ""; try { enlace = (await ig(pub.id, { params: { fields: "permalink" } })).permalink || ""; } catch {}
     cambiar(id, { estado: "publicado", publicado: new Date().toISOString(), igId: pub.id, enlace, programadoPara: "" });
-    publicadas = null;
+    publicadas = null; setTimeout(rellenar, 5000);
   }
+  // Vídeos ya preparados, como en la calderera: siempre hay LISTOS reels pendientes de revisar (con su texto y
+  // hashtags). Primero, artículos del blog que aún no tienen vídeo; cuando se acaban, la IA elige un tema nuevo.
+  // Uno cada vez y como mucho MAX_DIA al día. INSTAGRAM_AUTO=no lo desactiva; INSTAGRAM_LISTOS cambia cuántos.
+  const LISTOS = Math.max(0, Math.min(10, Number(process.env.INSTAGRAM_LISTOS || 3))), MAX_DIA = 4;
+  function rellenar() {
+    try {
+      if (process.env.INSTAGRAM_AUTO === "no" || !process.env.ANTHROPIC_API_KEY || !LISTOS) return;
+      const l = lista();
+      if (l.some(p => p.estado === "generando")) return;
+      // Si el último intento automático falló hace poco, se espera (no se acumulan errores).
+      if (l.some(p => p.auto && p.estado === "error" && Date.now() - Date.parse(p.creado) < 3 * 3600e3)) return;
+      if (l.filter(p => ["pendiente", "generando"].includes(p.estado)).length >= LISTOS) return;
+      const hoy = new Date().toISOString().slice(0, 10);
+      if (l.filter(p => p.auto && String(p.creado).startsWith(hoy)).length >= MAX_DIA) return;
+      const usados = new Set(l.map(p => p.origen?.blogId).filter(Boolean));
+      const art = loadCollection(blogFile).filter(a => a.estado === "publicado" && a.titulo && !usados.has(a.id))
+        .sort((a, b) => String(b.publicado || "").localeCompare(String(a.publicado || "")))[0];
+      const robot = { name: "Automático" };
+      if (art) generar({ blogId: art.id }, robot, true);
+      else {
+        const vistos = [...l.map(p => p.titulo), ...loadCollection(blogFile).map(a => a.titulo)].filter(Boolean).slice(0, 60);
+        generar({ tema: "Elige tú un tema útil y actual para autónomos y pymes de España (fiscal, contable, laboral o mercantil), distinto de estos ya tratados: " + vistos.join(" · ") }, robot, true);
+      }
+    } catch (e) { console.warn("[instagram] preparar vídeos:", e.message); }
+  }
+  setTimeout(rellenar, 45e3).unref?.(); setInterval(rellenar, 15 * 60e3).unref?.();
   // Programadas: se revisan cada minuto.
   setInterval(() => {
     for (const p of lista()) if (p.estado === "programado" && !p.trabajando && p.programadoPara && Date.parse(p.programadoPara) <= Date.now()) trabajo(p.id, () => publicar(p.id), "Reel publicado en Instagram");
@@ -189,7 +216,7 @@ module.exports = function createInstagram({ dataDirectory, loadCollection, saveC
         if (token()) { try { c = await miCuenta(); } catch (e) { aviso = e.message; } } else aviso = "Falta conectar la cuenta de Instagram.";
         const temas = loadCollection(blogFile).filter(a => a.titulo).sort((a, b) => String(b.publicado || b.editado || "").localeCompare(String(a.publicado || a.editado || "")))
           .map(a => ({ id: a.id, titulo: a.titulo, estado: a.estado, fecha: a.publicado || a.editado || "" }));
-        return { cuenta: c, aviso, ia: Boolean(process.env.ANTHROPIC_API_KEY), posts: lista().map(vista), temas };
+        return { cuenta: c, aviso, ia: Boolean(process.env.ANTHROPIC_API_KEY), auto: process.env.INSTAGRAM_AUTO !== "no" && Boolean(process.env.ANTHROPIC_API_KEY) ? LISTOS : 0, posts: lista().map(vista), temas };
       });
       return true;
     }
@@ -202,7 +229,7 @@ module.exports = function createInstagram({ dataDirectory, loadCollection, saveC
     if (!p) { req.resume(); json(res, 404, { error: "No encontrado." }); return true; }
     const ocupado = () => { if (p.trabajando || ["generando", "publicando"].includes(p.estado)) throw error(409, "Se está trabajando en este reel. Espera a que termine."); };
     if (!accion && req.method === "DELETE") {
-      responder(() => { if (p.estado === "publicando") throw error(409, "Se está publicando ahora mismo."); guardar(lista().filter(x => x.id !== id)); for (const e of ["mp4", "jpg"]) fs.rmSync(path.join(carpeta, `${p.archivo}.${e}`), { force: true }); return { ok: true }; });
+      responder(() => { if (p.estado === "publicando") throw error(409, "Se está publicando ahora mismo."); guardar(lista().filter(x => x.id !== id)); for (const e of ["mp4", "jpg"]) fs.rmSync(path.join(carpeta, `${p.archivo}.${e}`), { force: true }); setTimeout(rellenar, 5000); return { ok: true }; });
       return true;
     }
     if (!accion && req.method === "PUT") {
@@ -237,6 +264,7 @@ module.exports = function createInstagram({ dataDirectory, loadCollection, saveC
         ocupado(); const t = Date.parse(fecha || "");
         if (!t || t < Date.now() + 60e3) throw error(400, "Elige una fecha y hora futuras.");
         if (p.videoDesactualizado) throw error(409, "Has cambiado el guion: actualiza el vídeo antes de programarlo.");
+        setTimeout(rellenar, 5000);
         return vista(cambiar(id, { estado: "programado", programadoPara: new Date(t).toISOString() }));
       }).then(d => json(res, 200, d)).catch(e => json(res, e.status || 400, { error: e.message }));
       return true;

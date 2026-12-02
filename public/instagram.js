@@ -18,7 +18,7 @@
 .ig-card{display:grid;gap:8px;text-align:left;padding:0;border:1px solid var(--line);border-radius:16px;background:#fbfaf7;cursor:pointer;font:inherit;color:inherit;overflow:hidden}
 .ig-card:hover{border-color:#c9a46e}.ig-mini{aspect-ratio:9/16;background:linear-gradient(150deg,#07213d,#123b66) center/cover no-repeat;position:relative}
 .ig-mini i{position:absolute;inset:auto 10px 10px auto;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-style:normal}
-.ig-card div.t{padding:0 12px 12px}.ig-card strong{display:block;font-size:14px;line-height:1.3;color:#0b2340}.ig-card small{color:var(--muted);font-size:12px}
+.ig-card div.t{padding:0 12px 12px}.ig-pie{margin:6px 0;font-size:12.5px;line-height:1.4;color:#4b556b;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}.ig-card strong{display:block;font-size:14px;line-height:1.3;color:#0b2340}.ig-card small{color:var(--muted);font-size:12px}
 .ig-est{display:inline-block;margin:0 0 6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}.ig-est.gen{background:#eef2f8;color:#14345c}.ig-est.pen{background:#fff4e0;color:#94713e}.ig-est.pro{background:#e9f3ff;color:#1d4e80}.ig-est.ok{background:#e7f6ee;color:#1f7a4d}.ig-est.mal{background:#fdeceb;color:#b42318}
 .ig-vacio{color:var(--muted);text-align:center;padding:34px 10px}.ig-vacio strong{display:block;color:#1c2433;font-size:15px;margin-bottom:6px}
 .ig-nuevo{display:grid;gap:14px;max-width:720px}.ig-nuevo label{display:grid;gap:6px;font-weight:600;font-size:13px;color:#0b2340}
@@ -35,6 +35,7 @@
 .ig-trab::before{content:"";width:16px;height:16px;border-radius:50%;border:2.5px solid #9fb3cc;border-top-color:#14345c;animation:igg 1s linear infinite}@keyframes igg{to{transform:rotate(360deg)}}
 .ig-peligro{border:1px solid #f1c4bf;background:#fff;color:#b42318;border-radius:10px;padding:9px 14px;font:inherit;cursor:pointer}
 .ig-pub{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.ig-pub a{display:grid;gap:6px;text-decoration:none;color:inherit}.ig-pub .ig-mini{aspect-ratio:4/5;border-radius:12px}.ig-pub small{color:var(--muted);font-size:12px}
+@media(max-width:600px){.ig-grid{grid-template-columns:1fr 1fr;gap:10px}.ig-card strong{font-size:13px}.ig-pie{-webkit-line-clamp:3}}
 @media(max-width:860px){.ig-ed{grid-template-columns:1fr}.ig-video{position:static;max-width:320px}.ig-panel{padding:16px}.ig-nuevo select,.ig-nuevo input,.ig-nuevo textarea,.ig-ed textarea,.ig-ed input{font-size:16px}.ig-botones>*{flex:1}}`;
   const st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 
@@ -45,7 +46,8 @@
     const existe=nav.querySelector('[data-management-tab="instagram"]');
     if(!esAdmin()){existe?.remove();return}
     if(existe)return;
-    const ref=nav.querySelector('[data-management-tab="suggestions"]'),tab=document.createElement("button");
+    // La segunda, justo después de «Clientes», para que se vea en el móvil sin deslizar la barra.
+    const ref=nav.querySelector('[data-management-tab]')?.nextElementSibling||null,tab=document.createElement("button");
     tab.type="button";tab.setAttribute("role","tab");tab.dataset.managementTab="instagram";tab.setAttribute("aria-selected","false");tab.innerHTML='Instagram<span class="management-tab-alert" data-ig-alert hidden></span>';
     tab.addEventListener("click",()=>openManagementSection("instagram"));nav.insertBefore(tab,ref||null);
     const refPanel=document.querySelector('[data-management-panel="suggestions"]');
@@ -84,7 +86,7 @@
     p.querySelectorAll("[data-ig-sec]").forEach(b=>b.addEventListener("click",()=>{if(abierto&&sucio&&!confirm("Hay cambios sin guardar. ¿Salir sin guardarlos?"))return;abierto=null;sucio=false;seccion=b.dataset.igSec;render()}));
     return p;
   }
-  const tarjeta=p=>{const [t,c]=ESTADOS[p.estado]||[p.estado,"gen"];return `<button type="button" class="ig-card" data-ig-id="${p.id}"><span class="ig-mini" style="${p.portada?`background-image:url('${p.portada}')`:""}">${p.duracion?`<i>${p.duracion} s</i>`:""}</span><div class="t"><span class="ig-est ${c}">${esc(t)}</span><strong>${esc(p.titulo)}</strong><small>${p.estado==="programado"?`Sale el ${esc(fecha(p.programadoPara))}`:p.estado==="publicado"?`Publicado el ${esc(fecha(p.publicado))}`:esc(fecha(p.creado))}</small></div></button>`};
+  const tarjeta=p=>{const [t,c]=ESTADOS[p.estado]||[p.estado,"gen"];return `<button type="button" class="ig-card" data-ig-id="${p.id}"><span class="ig-mini" style="${p.portada?`background-image:url('${p.portada}')`:""}">${p.duracion?`<i>${p.duracion} s</i>`:""}</span><div class="t"><span class="ig-est ${c}">${esc(t)}</span><strong>${esc(p.titulo)}</strong>${p.texto?`<p class="ig-pie">${esc(p.texto)}</p>`:""}<small>${p.estado==="programado"?`Sale el ${esc(fecha(p.programadoPara))}`:p.estado==="publicado"?`Publicado el ${esc(fecha(p.publicado))}`:esc(fecha(p.creado))}</small></div></button>`};
 
   async function render(){
     const p=panel();if(!p)return;
@@ -93,6 +95,7 @@
     if(seccion==="publicados")return verPublicados();
     const l=seccion==="programados"?programados():pendientes();
     const vacio=seccion==="programados"?`<div class="ig-vacio"><strong>No hay vídeos programados</strong>Abre un vídeo pendiente y elige «Programar» para que salga solo el día y la hora que quieras.</div>`
+      :datos.auto?`<div class="ig-vacio"><strong>Preparando vídeos…</strong>La app deja siempre ${datos.auto} vídeos listos para revisar, con su texto. Los primeros tardan unos minutos; te avisamos al móvil. También puedes pulsar «＋ Nuevo vídeo».</div>`
       :`<div class="ig-vacio"><strong>No hay vídeos pendientes</strong>Pulsa «＋ Nuevo vídeo» para preparar uno desde un artículo del blog o un tema nuevo.</div>`;
     const root=montar(l.length?`<div class="ig-grid">${l.map(tarjeta).join("")}</div>`:vacio);
     root?.querySelectorAll("[data-ig-id]").forEach(b=>b.addEventListener("click",()=>{abierto=b.dataset.igId;sucio=false;render()}));
