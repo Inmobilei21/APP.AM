@@ -167,17 +167,64 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
     const exp = Math.floor(Date.now() / 1000) + 6 * 3600, clave = `${marca}/${tema}/${archivo}`;
     return `${publico()}/ig-media/${encodeURIComponent(marca)}/${encodeURIComponent(tema)}/${encodeURIComponent(archivo)}?exp=${exp}&sig=${firma(clave, exp)}`;
   }
-  async function enviarVideo(req, res, partes) {
-    const r = await videosVirales.leer(partes, req.headers.range ? { Range: req.headers.range } : {});
-    const cab = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=600" };
-    if (r.headers.get("content-length")) cab["Content-Length"] = r.headers.get("content-length");
-    if (r.headers.get("content-range")) cab["Content-Range"] = r.headers.get("content-range");
-    res.writeHead(r.status === 206 ? 206 : 200, cab);
-    if (req.method === "HEAD" || !r.body) { r.body?.cancel?.().catch?.(() => {}); return res.end(); }
-    const lector = r.body.getReader();
-    res.on("close", () => lector.cancel().catch(() => {}));
-    for (;;) { const { done, value } = await lector.read(); if (done) break; if (!res.write(Buffer.from(value))) await new Promise(ok => res.once("drain", ok)); }
-    res.end();
+  // ---- Copia local de los vídeos (volumen de la app) ----
+  // El servidor de archivos va por Internet y cada trozo del vídeo tardaba en llegar: el vídeo se descarga entero una
+  // vez y se sirve desde aquí (con «Range», como un archivo normal). Hasta CACHE_MAX; se borran los menos usados.
+  const cacheDir = path.join(dataDirectory, "instagram-cache"), CACHE_MAX = Number(process.env.INSTAGRAM_CACHE_MB || 2500) * 1024 * 1024;
+  const descargas = new Map();
+  const nombreCache = (partes, tam) => crypto.createHash("sha1").update(`${partes.join("/")}|${tam || 0}`).digest("hex") + path.extname(partes[partes.length - 1]).toLowerCase();
+  function limpiarCache() {
+    try {
+      const fs1 = fs.readdirSync(cacheDir).filter(f => !f.endsWith(".part")).map(f => { const st = fs.statSync(path.join(cacheDir, f)); return { f, tam: st.size, uso: st.atimeMs }; }).sort((a, b) => a.uso - b.uso);
+      let total = fs1.reduce((t, x) => t + x.tam, 0);
+      for (const x of fs1) { if (total <= CACHE_MAX) break; fs.rmSync(path.join(cacheDir, x.f), { force: true }); total -= x.tam; }
+    } catch {}
+  }
+  function local(partes, tam) {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const f = path.join(cacheDir, nombreCache(partes, tam));
+    if (fs.existsSync(f) && (!tam || fs.statSync(f).size === tam)) { const t = new Date(); try { fs.utimesSync(f, t, t); } catch {} return Promise.resolve(f); }
+    if (descargas.has(f)) return descargas.get(f);
+    const tarea = (async () => {
+      const r = await videosVirales.leer(partes), tmp = `${f}.${process.pid}.part`, out = fs.createWriteStream(tmp), lector = r.body.getReader();
+      try {
+        for (;;) { const { done, value } = await lector.read(); if (done) break; if (!out.write(Buffer.from(value))) await new Promise(ok => out.once("drain", ok)); }
+        await new Promise((ok, ko) => out.end(e => e ? ko(e) : ok()));
+        if (tam && fs.statSync(tmp).size !== tam) throw new Error("La descarga del vídeo quedó incompleta.");
+        fs.renameSync(tmp, f); limpiarCache(); return f;
+      } catch (e) { out.destroy(); fs.rmSync(tmp, { force: true }); throw e; }
+    })().finally(() => descargas.delete(f));
+    descargas.set(f, tarea);
+    return tarea;
+  }
+  async function enviarArchivo(req, res, partes, tam, tipo) {
+    const f = await local(partes, tam), total = fs.statSync(f).size;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || "").trim());
+    const cab = { "Content-Type": tipo, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" };
+    if (m && (m[1] || m[2])) {
+      let ini = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2])), fin = m[1] && m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+      if (ini >= total || ini > fin) { res.writeHead(416, { "Content-Range": `bytes */${total}` }); return res.end(); }
+      res.writeHead(206, { ...cab, "Content-Length": fin - ini + 1, "Content-Range": `bytes ${ini}-${fin}/${total}` });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(f, { start: ini, end: fin }).pipe(res);
+    }
+    res.writeHead(200, { ...cab, "Content-Length": total });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(f).pipe(res);
+  }
+  const enviarVideo = (req, res, partes, tam) => enviarArchivo(req, res, partes, tam, "video/mp4");
+  // Se van copiando en segundo plano, uno detrás de otro, para que al darle a reproducir ya estén.
+  let calentando = false;
+  async function calentar(marca, lista) {
+    if (calentando) return; calentando = true;
+    try { for (const v of lista) { try { await local(["marcas", marca, "salida", v.tema, v.archivo], v.tam); } catch (e) { console.warn("[instagram] copia", v.tema, e.message); } } }
+    finally { calentando = false; }
+  }
+  // Portada: la primera imagen del carrusel del vídeo (si la tiene).
+  async function portadaDe(marca, tema) {
+    const l = (await videosVirales.listar(["marcas", marca, "salida", tema, "carrusel"])).filter(e => !e.carpeta && /\.(png|jpe?g|webp)$/i.test(e.nombre)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    if (!l.length) throw error(404, "Sin portada.");
+    return l[0];
   }
 
   // ---- Publicar ----
@@ -228,7 +275,8 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
       const exp = Number(u.searchParams.get("exp")), sig = String(u.searchParams.get("sig") || "");
       const ok = partes && partes.every(x => x && !/[\\/]|^\.\.?$/.test(x)) && exp * 1000 > Date.now() && sig.length === 32 && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(firma(partes.join("/"), exp)));
       if (!ok) { json(res, 403, { error: "Enlace no válido o caducado." }); return true; }
-      enviarVideo(req, res, ["marcas", partes[0], "salida", partes[1], partes[2]]).catch(e => { if (!res.headersSent) json(res, e.status || 502, { error: e.message }); else res.end(); });
+      videosDe(partes[0]).then(l => enviarVideo(req, res, ["marcas", partes[0], "salida", partes[1], partes[2]], l.find(x => x.tema === partes[1])?.tam))
+        .catch(e => { if (!res.headersSent) json(res, e.status || 502, { error: e.message }); else res.end(); });
       return true;
     }
     if (!requestPath.startsWith("/api/instagram")) return false;
@@ -249,9 +297,10 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
         const videos = lista.map(v => {
           const clave = claveDe(marca, v.tema), s = d.videos[clave] || {};
           if (!s.texto && !s.errorTexto && process.env.ANTHROPIC_API_KEY) enCola.add(clave);
-          return { clave, tema: v.tema, titulo: s.titulo || v.tema.replace(/-/g, " "), fecha: v.fecha, carrusel: v.carrusel, estado: s.estado || "pendiente", texto: s.texto || "", hashtags: s.hashtags || [], escribiendo: !s.texto && enCola.has(clave), errorTexto: s.errorTexto || "", programadoPara: s.programadoPara || "", publicado: s.publicado || "", enlace: s.enlace || "", error: s.error || "", video: `/api/instagram/video?marca=${encodeURIComponent(marca)}&tema=${encodeURIComponent(v.tema)}` };
+          return { clave, tema: v.tema, titulo: s.titulo || v.tema.replace(/-/g, " "), fecha: v.fecha, carrusel: v.carrusel, estado: s.estado || "pendiente", texto: s.texto || "", hashtags: s.hashtags || [], escribiendo: !s.texto && enCola.has(clave), errorTexto: s.errorTexto || "", programadoPara: s.programadoPara || "", publicado: s.publicado || "", enlace: s.enlace || "", error: s.error || "", video: `/api/instagram/video?marca=${encodeURIComponent(marca)}&tema=${encodeURIComponent(v.tema)}`, portada: v.carrusel ? `/api/instagram/portada?marca=${encodeURIComponent(marca)}&tema=${encodeURIComponent(v.tema)}` : "" };
         });
         if (enCola.size) setTimeout(procesarTextos, 100);
+        setTimeout(() => calentar(marca, lista.filter(v => !["publicado", "descartado"].includes(d.videos[claveDe(marca, v.tema)]?.estado))), 200);
         const hechos = new Set(lista.map(v => v.tema));
         const pedidos = d.pedidos.filter(p => p.marca === marca);
         return { cuenta: c, aviso, marca, marcas: todas, videos, pedidos, hechos: [...hechos], ia: Boolean(process.env.ANTHROPIC_API_KEY) };
@@ -263,7 +312,14 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
     if (requestPath === "/api/instagram/video" && ["GET", "HEAD"].includes(req.method)) {
       const tema = url.searchParams.get("tema") || "";
       if (!nombreValido(tema)) { json(res, 400, { error: "Vídeo no válido." }); return true; }
-      videosDe(marca).then(l => { const v = l.find(x => x.tema === tema); if (!v) throw error(404, "No encontrado."); return enviarVideo(req, res, ["marcas", marca, "salida", tema, v.archivo]); })
+      videosDe(marca).then(l => { const v = l.find(x => x.tema === tema); if (!v) throw error(404, "No encontrado."); return enviarVideo(req, res, ["marcas", marca, "salida", tema, v.archivo], v.tam); })
+        .catch(e => { if (!res.headersSent) json(res, e.status || 502, { error: e.message }); else res.end(); });
+      return true;
+    }
+    if (requestPath === "/api/instagram/portada" && ["GET", "HEAD"].includes(req.method)) {
+      const tema = url.searchParams.get("tema") || "";
+      if (!nombreValido(tema)) { json(res, 400, { error: "Vídeo no válido." }); return true; }
+      portadaDe(marca, tema).then(p => enviarArchivo(req, res, ["marcas", marca, "salida", tema, "carrusel", p.nombre], p.tam, /\.png$/i.test(p.nombre) ? "image/png" : /\.webp$/i.test(p.nombre) ? "image/webp" : "image/jpeg"))
         .catch(e => { if (!res.headersSent) json(res, e.status || 502, { error: e.message }); else res.end(); });
       return true;
     }

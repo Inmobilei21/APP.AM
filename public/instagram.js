@@ -20,7 +20,7 @@
 .ig-aviso{padding:12px 16px;border-radius:12px;background:#fff7e8;border:1px solid #f0dcb4;color:#7a5a1f;margin-bottom:14px;font-size:14px}
 .ig-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
 .ig-card{display:grid;align-content:start;text-align:left;padding:0;border:1px solid var(--line);border-radius:16px;background:#fbfaf7;cursor:pointer;font:inherit;color:inherit;overflow:hidden}
-.ig-card:hover{border-color:#c9a46e}.ig-card video{width:100%;aspect-ratio:9/16;object-fit:cover;background:#07213d;display:block;pointer-events:none}
+.ig-card:hover{border-color:#c9a46e}.ig-mini{position:relative;display:block;width:100%;aspect-ratio:4/5;background:#07213d center/cover no-repeat}.ig-mini i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:48px;height:48px;border-radius:50%;background:rgba(7,33,61,.72);color:#fff;display:grid;place-items:center;font-style:normal;font-size:18px;padding-left:3px;box-sizing:border-box}
 .ig-card .t{padding:10px 12px 12px}.ig-card strong{display:block;font-size:14px;line-height:1.3;color:#0b2340}.ig-card small{color:var(--muted);font-size:12px}
 .ig-pie{margin:6px 0;font-size:12.5px;line-height:1.4;color:#4b556b;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}.ig-pie.esp{color:#94713e;font-style:italic}
 .ig-est{display:inline-block;margin:0 0 6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700}.ig-est.gen{background:#eef2f8;color:#14345c}.ig-est.pen{background:#fff4e0;color:#94713e}.ig-est.pro{background:#e9f3ff;color:#1d4e80}.ig-est.ok{background:#e7f6ee;color:#1f7a4d}.ig-est.mal{background:#fdeceb;color:#b42318}
@@ -92,7 +92,7 @@
     p.querySelector("[data-ig-marca]")?.addEventListener("change",e=>{marca=e.target.value;try{localStorage.setItem("igMarca",marca)}catch{}abierto=null;ideas=null;cargar(true)});
     return p;
   }
-  const tarjeta=v=>{const [t,c]=ESTADOS[v.estado]||[v.estado,"gen"];return `<button type="button" class="ig-card" data-ig-tema="${esc(v.tema)}"><video src="${esc(v.video)}#t=1.5" preload="metadata" muted playsinline></video><div class="t"><span class="ig-est ${c}">${esc(t)}</span><strong>${esc(v.titulo)}</strong>${v.texto?`<p class="ig-pie">${esc(v.texto)}</p>`:`<p class="ig-pie esp">${v.errorTexto?esc(v.errorTexto):v.escribiendo?"La IA está escribiendo el texto…":"Sin texto todavía"}</p>`}<small>${v.estado==="programado"?`Sale el ${esc(fecha(v.programadoPara))}`:v.estado==="publicado"?`Publicado el ${esc(fecha(v.publicado))}`:`Hecho el ${esc(dia(v.fecha))}`}</small></div></button>`};
+  const tarjeta=v=>{const [t,c]=ESTADOS[v.estado]||[v.estado,"gen"];return `<button type="button" class="ig-card" data-ig-tema="${esc(v.tema)}"><span class="ig-mini" style="${v.portada?`background-image:url('${esc(v.portada)}')`:""}"><i>▶</i></span><div class="t"><span class="ig-est ${c}">${esc(t)}</span><strong>${esc(v.titulo)}</strong>${v.texto?`<p class="ig-pie">${esc(v.texto)}</p>`:`<p class="ig-pie esp">${v.errorTexto?esc(v.errorTexto):v.escribiendo?"La IA está escribiendo el texto…":"Sin texto todavía"}</p>`}<small>${v.estado==="programado"?`Sale el ${esc(fecha(v.programadoPara))}`:v.estado==="publicado"?`Publicado el ${esc(fecha(v.publicado))}`:`Hecho el ${esc(dia(v.fecha))}`}</small></div></button>`};
 
   function render(){
     const p=panel();if(!p)return;
@@ -151,7 +151,7 @@
     const local=d=>new Date(d.getTime()-d.getTimezoneOffset()*60e3).toISOString().slice(0,16);
     const root=montar(`<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px"><button type="button" class="secondary-button" data-ig-volver>‹ Volver</button><span><span class="ig-est ${ec}">${esc(et)}</span>${v.estado==="programado"?` <span class="ig-estado">Sale el ${esc(fecha(v.programadoPara))}</span>`:""}${v.enlace?` <a href="${esc(v.enlace)}" target="_blank" rel="noopener">Ver en Instagram ↗</a>`:""}</span></div>
       ${v.error?`<p class="ig-estado mal">⚠ ${esc(v.error)}</p>`:""}
-      <div class="ig-ed"><div class="ig-video"><video src="${esc(v.video)}" controls playsinline preload="metadata"></video><p class="ig-estado" style="margin-top:8px">${esc(v.tema)} · hecho el ${esc(dia(v.fecha))}</p></div>
+      <div class="ig-ed"><div class="ig-video"><video src="${esc(v.video)}" controls playsinline preload="auto"${v.portada?` poster="${esc(v.portada)}"`:""}></video><p class="ig-estado" style="margin-top:8px">${esc(v.tema)} · hecho el ${esc(dia(v.fecha))}</p></div>
         <div class="ig-campos"><h3 style="margin:0;color:#0b2340">${esc(v.titulo)}</h3>
           ${!v.texto&&v.escribiendo?'<p class="ig-estado">La IA está escribiendo el texto a partir del guion del vídeo…</p>':""}${v.errorTexto&&!v.texto?`<p class="ig-estado mal">${esc(v.errorTexto)}</p>`:""}
           <label>Texto de la publicación<textarea data-ig-texto rows="9" maxlength="2000"${bloqueado?" disabled":""}>${esc(v.texto)}</textarea></label>
