@@ -23,10 +23,16 @@ module.exports = function createVideosVirales({ webdavBaseUrl, davHeaders }) {
     if (!r.ok) throw Object.assign(new Error(`El servidor respondió ${r.status}`), { status: r.status });
     return (await r.text()).slice(0, max);
   }
-  async function leer(partes) {
-    const r = await fetch(url(partes), { headers: davHeaders(), signal: AbortSignal.timeout(120000) });
+  // Lectura en flujo (vídeos), con «Range» para poder saltar dentro del vídeo.
+  async function leer(partes, extra = {}) {
+    const r = await fetch(url(partes), { headers: davHeaders(extra), signal: AbortSignal.timeout(300000) });
     if (!r.ok) throw Object.assign(new Error(`El servidor respondió ${r.status}`), { status: r.status });
     return r;
+  }
+  async function escribir(partes, datos, tipo = "text/plain; charset=utf-8") {
+    const cuerpo = Buffer.isBuffer(datos) ? datos : Buffer.from(String(datos), "utf8");
+    const r = await fetch(url(partes), { method: "PUT", headers: davHeaders({ "Content-Type": tipo, "Content-Length": String(cuerpo.length) }), body: cuerpo, signal: AbortSignal.timeout(60000) });
+    if (!r.ok && ![201, 204].includes(r.status)) throw Object.assign(new Error(`El servidor respondió ${r.status} al guardar`), { status: r.status });
   }
 
   // Diagnóstico al arrancar (VIDEOS_VIRALES_DIAG=1): estructura y documentos de la matriz en el registro.
@@ -84,5 +90,5 @@ module.exports = function createVideosVirales({ webdavBaseUrl, davHeaders }) {
   }
   if (process.env.VIDEOS_VIRALES_DIAG === "1") setTimeout(diagnostico, 8000).unref?.();
 
-  return { listar, leerTexto, leer, url };
+  return { listar, leerTexto, leer, escribir, url };
 };
