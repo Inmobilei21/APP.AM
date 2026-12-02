@@ -531,6 +531,7 @@ const presupuestos = require("./presupuestos")({ dataDirectory, davRequest, json
 const citasWeb = require("./citas-web")({ push, adminIds, json });
 // La web de ProPymes sin Wix: consultas y candidaturas de sus formularios, y su blog (Gestión › Web).
 const puentePP = require("./puente-pp")({ json, readJson, loadCollection, messagesFile, push, adminIds });
+const videosVirales = require("./videos-virales")({ webdavBaseUrl, davHeaders });
 const instagram = require("./instagram")({ dataDirectory, loadCollection, saveCollection, push, adminIds, json, readJson, requireUser });
 const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
 const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
