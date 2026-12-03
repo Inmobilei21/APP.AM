@@ -58,6 +58,8 @@ module.exports = function createPuentePP({ json, readJson, loadCollection, messa
     if (["/api/client-chat/messages", "/api/client-chat/attachments", "/api/client-chat/read"].includes(requestPath) && req.method === "POST") {
       req.ppForzar = { client: carpeta }; req.ppCliente = user; return false;
     }
+    // Comentarios en documentos: el módulo limita al cliente a su propia carpeta.
+    if (requestPath.startsWith("/api/doc-notas")) { req.ppCliente = user; return false; }
     if (requestPath.startsWith("/api/chat/attachments/") && req.method === "GET") {
       const id = requestPath.split("/").pop();
       const m = loadCollection(messagesFile).find(item => item.attachment?.id === id);
