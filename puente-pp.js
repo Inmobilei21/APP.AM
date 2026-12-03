@@ -48,6 +48,13 @@ module.exports = function createPuentePP({ json, readJson, loadCollection, messa
     if (requestPath === "/api/client-chat/messages" && req.method === "GET") {
       url.searchParams.set("client", carpeta); req.url = url.pathname + url.search; req.ppCliente = user; return false;
     }
+    // Mensajes del despacho que el cliente aún no ha leído (para el contador, como en WhatsApp), por asesor.
+    if (requestPath === "/api/client-chat/unread" && req.method === "GET") {
+      const porAsesor = {};
+      for (const m of loadCollection(messagesFile)) if (m.recipientId === user.id && !m.readAt) porAsesor[m.senderId] = (porAsesor[m.senderId] || 0) + 1;
+      json(res, 200, { total: Object.values(porAsesor).reduce((a, b) => a + b, 0), porAsesor });
+      return true;
+    }
     if (["/api/client-chat/messages", "/api/client-chat/attachments", "/api/client-chat/read"].includes(requestPath) && req.method === "POST") {
       req.ppForzar = { client: carpeta }; req.ppCliente = user; return false;
     }
