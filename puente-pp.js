@@ -59,6 +59,7 @@ module.exports = function createPuentePP({ json, readJson, loadCollection, messa
       req.ppForzar = { client: carpeta }; req.ppCliente = user; return false;
     }
     // Comentarios en documentos: el módulo limita al cliente a su propia carpeta.
+    if (requestPath.startsWith("/api/firmas/")) { req.ppCliente = user; return false; }
     if (requestPath.startsWith("/api/doc-notas")) { req.ppCliente = user; return false; }
     if (requestPath.startsWith("/api/chat/attachments/") && req.method === "GET") {
       const id = requestPath.split("/").pop();

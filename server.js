@@ -535,6 +535,7 @@ const videosVirales = require("./videos-virales")({ webdavBaseUrl, davHeaders })
 const instagram = require("./instagram")({ dataDirectory, push, adminIds, json, readJson, requireUser, videosVirales });
 const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
 const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
+const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, requireUser, loadMetadata, davRequest, push, adminIds });
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 
@@ -553,6 +554,7 @@ http.createServer((req, res) => {
   if (portalClientes(req, res, requestPath)) return;
   if (instagram(req, res, requestPath)) return;
   if (docNotas(req, res, requestPath)) return;
+  if (firmasDocs(req, res, requestPath)) return;
   // Agenda compartida del calendario (antes solo vivía en cada navegador)
   if (requestPath === "/api/calendario" && ["GET", "PUT"].includes(req.method)) {
     if (!requireUser(req, res)) return;
