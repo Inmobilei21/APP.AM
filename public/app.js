@@ -5487,7 +5487,8 @@ setInterval(refreshSuggestions,15000);
       caja.innerHTML="";
       const contador=document.createElement("div");contador.className="dv-contador";contador.textContent=`1 / ${pdf.numPages}`;
       caja.parentElement.appendChild(contador);
-      const ancho=Math.max(caja.clientWidth-24,200),dpr=Math.min(window.devicePixelRatio||1,2.5);
+      // Ancho real del visor (al abrirse puede estar aún animándose y medir menos) y algo más de resolución para ampliar sin que se vea borroso.
+      const ancho=Math.min(Math.max(caja.clientWidth-24,(shell.querySelector(".document-preview-body")?.clientWidth||0)-24,Math.min(window.innerWidth,1100)-48,200),1100),dpr=Math.min((window.devicePixelRatio||1)*1.5,4);
       const primera=await pdf.getPage(1),vp1=primera.getViewport({scale:1});
       const hojas=[];
       for(let n=1;n<=pdf.numPages;n++){

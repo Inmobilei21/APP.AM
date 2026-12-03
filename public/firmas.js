@@ -50,6 +50,7 @@
 .fd-acepto{display:flex;gap:10px;align-items:flex-start;margin:18px 0 12px;font-size:14px;line-height:1.4;color:#1f2937}.fd-acepto input{width:20px;height:20px;margin-top:1px;accent-color:#07213d;flex:0 0 auto}
 .fd-boton{display:block;width:100%;border:0;border-radius:16px;padding:16px;background:#07213d;color:#fff;font:700 16px Inter,system-ui,sans-serif;cursor:pointer}.fd-boton:disabled{opacity:.55}
 .fd-boton.arena{background:#e9d6b6;color:#07213d}.fd-boton+.fd-boton{margin-top:10px}
+body #documentPreview{z-index:100005!important}
 .fd-error{color:#b91c1c;font-size:14px;margin:8px 0 0;min-height:1em}
 .fd-hecho{text-align:center;padding:30px 10px}.fd-hecho .ok{width:76px;height:76px;border-radius:50%;background:#e7f6ee;color:#16a34a;display:grid;place-items:center;font-size:40px;margin:0 auto 16px}
 .fd-hecho h2{margin:0 0 8px}.fd-hecho p{color:#475569;margin:0 0 22px}
@@ -153,7 +154,7 @@
       </div>
       ${firmado ? `<div class="fd-firmado">✓ Firmado el ${esc(dia(d.firmadoEn))}</div><button type="button" class="fd-boton arena" data-pdf style="margin-top:16px">Ver copia firmada (PDF)</button>`
         : `<label class="fd-acepto"><input type="checkbox" data-acepto><span>He leído el documento y lo acepto${f.juridica ? ` en nombre de ${esc(f.empresa)}` : ""}.</span></label><button type="button" class="fd-boton" data-firmar>Firmar documento</button><p class="fd-error" data-error></p>`}`;
-    if (firmado) { capa.querySelector("[data-pdf]").addEventListener("click", () => verPdf(d.id).catch(e => alert(e.message))); return; }
+    if (firmado) { capa.querySelector("[data-pdf]").addEventListener("click", () => verPdf(d.id, `${d.titulo} (firmado).pdf`).catch(e => alert(e.message))); return; }
     const firma = lienzo(capa.querySelector(".fd-lienzo")), error = capa.querySelector("[data-error]"), boton = capa.querySelector("[data-firmar]");
     const nombre = capa.querySelector(".fd-caja:last-child .pie span");
     capa.querySelector("[data-adm]")?.addEventListener("input", e => { if (nombre) nombre.textContent = `Fdo.: ${e.target.value}${capa.querySelector("[data-nif]").value ? " · " + capa.querySelector("[data-nif]").value.toUpperCase() : ""}`; });
@@ -170,7 +171,7 @@
         pendientes = pendientes.filter(p => p.id !== d.id);
         capa.querySelector(".fd-cab-t i").textContent = "DOCUMENTO FIRMADO"; capa.querySelector(".fd-cab .fd-tri")?.remove();
         capa.querySelector(".fd-hoja").innerHTML = `<div class="fd-hecho"><div class="ok">✓</div><h2>Documento firmado</h2><p>Gracias. Tu asesor ya lo tiene y queda guardado en tu carpeta.</p><button type="button" class="fd-boton arena" data-pdf>Ver copia firmada (PDF)</button><button type="button" class="fd-boton" data-cerrar>Cerrar</button></div>`;
-        capa.querySelector("[data-pdf]").addEventListener("click", () => verPdf(r.id).catch(e => alert(e.message)));
+        capa.querySelector("[data-pdf]").addEventListener("click", () => verPdf(r.id, `${r.titulo} (firmado).pdf`).catch(e => alert(e.message)));
         capa.querySelector("[data-cerrar]").addEventListener("click", cerrar);
         if (pendientes.length) { const sig = document.createElement("button"); sig.type = "button"; sig.className = "fd-boton"; sig.textContent = "Firmar el siguiente documento"; sig.addEventListener("click", () => abrirFirma(pendientes[0].id)); capa.querySelector(".fd-hecho").appendChild(sig); }
       } catch (e) { error.textContent = e.message; boton.disabled = false; boton.textContent = "Firmar documento"; }

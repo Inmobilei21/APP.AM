@@ -152,7 +152,7 @@ module.exports = function createFirmasDocs({ dataDirectory, json, readJson, requ
   }
   function crearPdf(d) {
     if (!Resvg) throw new Error("No se puede generar el PDF en este servidor.");
-    const imgs = paginasSvg(d).map(svg => pngARgb(new Resvg(svg, { background: "#ffffff", font: { fontFiles: FUENTES, loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng()));
+    const imgs = paginasSvg(d).map(svg => pngARgb(new Resvg(svg, { fitTo: { mode: "zoom", value: 2 }, background: "#ffffff", font: { fontFiles: FUENTES, loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng()));
     const objetos = [], n = imgs.length;
     objetos[1] = "<< /Type /Catalog /Pages 2 0 R >>";
     objetos[2] = `<< /Type /Pages /Count ${n} /Kids [${imgs.map((_, k) => `${3 + k * 3} 0 R`).join(" ")}] >>`;
