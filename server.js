@@ -536,6 +536,7 @@ const instagram = require("./instagram")({ dataDirectory, push, adminIds, json, 
 const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
 const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
 const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, requireUser, loadMetadata, davRequest, push, adminIds });
+const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 
@@ -549,6 +550,7 @@ http.createServer((req, res) => {
     if (area) res.on("finish", () => { if (res.statusCode < 400) markChanged(area); });
   }
   if (requestPath.startsWith("/api/push/") && push.handle(req, res, requestPath)) return;
+  if (portadaWeb(req, res, requestPath)) return;
   if (citasWeb.handle(req, res, requestPath)) return;
   if (webDespacho.handle(req, res, requestPath)) return;
   if (portalClientes(req, res, requestPath)) return;
