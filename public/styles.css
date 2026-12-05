@@ -6662,3 +6662,19 @@ html:has(.veh-view),html:has(.veh-doc-view){overflow:hidden}
 #invoiceDraftRows tr.invoice-line-cont .invoice-preview-cell{position:relative}
 #invoiceDraftRows tr.invoice-line-cont .invoice-preview-cell button{visibility:hidden}
 #invoiceDraftRows tr.invoice-line-cont .invoice-preview-cell::after{content:"↳ IVA";position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:700;color:#5b6788}
+
+/* Cierres anuales: botón «Iniciar cierre» y etapas bloqueadas hasta pulsarlo */
+.annual-closing-table{min-width:1260px}
+.annual-closing-table th:first-child{width:23%}
+.annual-closing-table th.annual-start-head{width:150px}
+.annual-start-button{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border:0;border-radius:10px;background:var(--blue);color:#fff;font:inherit;font-size:11.5px;font-weight:800;white-space:nowrap;cursor:pointer;box-shadow:0 6px 14px rgba(10,26,63,.18);transition:transform .15s ease,box-shadow .15s ease,filter .15s ease}
+.annual-start-button:hover{transform:translateY(-1px);filter:brightness(1.08);box-shadow:0 9px 18px rgba(10,26,63,.24)}
+.annual-start-button:focus-visible{outline:3px solid rgba(10,26,63,.25);outline-offset:2px}
+.annual-start.done{display:flex;align-items:center;gap:8px;color:#087443}
+.annual-start-check{width:22px;height:22px;flex:0 0 22px;border-radius:50%;background:#e3f6ec;display:grid;place-items:center}
+.annual-start.done strong,.annual-start.done small{display:block;line-height:1.2}
+.annual-start.done strong{font-size:12px}
+.annual-start.done small{color:var(--muted);font-size:10.5px;font-weight:600}
+.annual-locked{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px dashed #d5dbe6;border-radius:8px;background:#f5f7fa;color:#8a94a8;font-size:11px;font-weight:700}
+.annual-client-row.annual-not-started{cursor:default}
+.annual-client-row.annual-not-started:hover,.annual-client-row.annual-not-started:focus-visible{background:#fafbfd}

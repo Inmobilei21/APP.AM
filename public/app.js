@@ -1833,11 +1833,13 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
     annualClosingStages.forEach(stage=>state[stage.id]=stage.tasks.map((_,index)=>stage.id==="annual"&&stored.annualFilesVersion!==1?false:Boolean(stored[stage.id]?.[index])));
     state.reviewCorrections=Array.isArray(stored.reviewCorrections)?stored.reviewCorrections.map(item=>({id:item.id||Date.now()+Math.random(),title:String(item.title||""),comment:String(item.comment||""),assigned:String(item.assigned||""),dueDate:String(item.dueDate||""),taskId:String(item.taskId||""),done:Boolean(item.done)})):[];
     state.reviewNoCorrections=Boolean(stored.reviewNoCorrections);
+    const anyProgress=annualClosingStages.some(stage=>state[stage.id].some(Boolean))||state.reviewCorrections.length>0||state.reviewNoCorrections||Boolean(stored.presented);
+    state.started=Boolean(stored.started)||anyProgress;state.startedDate=String(stored.startedDate||"");
     state.presented=Boolean(stored.presented);state.presentedDate=String(stored.presentedDate||"");state.formulationDate=String(stored.formulationDate||"");state.certificationSigned=Boolean(stored.certificationSigned);state.annualFilesVersion=stored.annualFilesVersion===1?1:0;
     return state;
   }catch{
     const state=Object.fromEntries(annualClosingStages.map(stage=>[stage.id,stage.tasks.map(()=>false)]));
-    state.reviewCorrections=[];state.reviewNoCorrections=false;state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
+    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
   }
 }
 function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}
@@ -1871,7 +1873,7 @@ async function renderAnnualClosings(){
         </div>
       </div>
       <div class="annual-closing-search"><div><strong>Buscar empresa</strong><small>Filtra por nombre del cliente o CIF.</small></div><label><span>⌕</span><input id="annualClosingSearch" type="search" autocomplete="off" placeholder="Buscar empresa o CIF…"></label></div>
-      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr><th>Cliente</th>${annualClosingStages.map(stage=>`<th>${stage.label}</th>`).join("")}<th>Presentado</th></tr></thead><tbody id="annualClosingRows"><tr><td colspan="5" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
+      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr><th>Cliente</th><th class="annual-start-head">Inicio</th>${annualClosingStages.map(stage=>`<th>${stage.label}</th>`).join("")}<th>Presentado</th></tr></thead><tbody id="annualClosingRows"><tr><td colspan="6" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
     </section>
     <div class="modal-shell annual-closing-shell" id="annualClosingModal" aria-hidden="true"><div class="modal-backdrop" data-close-annual></div><section class="annual-closing-modal" role="dialog" aria-modal="true" aria-labelledby="annualClosingTitle"><div class="modal-heading"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2 id="annualClosingTitle">Ficha del cliente</h2></div><button class="modal-close" type="button" data-close-annual>×</button></div><div class="annual-stage-tabs" id="annualStageTabs"></div><div class="annual-record-lock" id="annualRecordLock" hidden></div><div class="annual-stage-content" id="annualStageContent"></div><div class="modal-actions"><button type="button" class="secondary-button" data-close-annual>Cerrar</button></div></section></div>`;
   bindHeader();
@@ -1889,18 +1891,42 @@ async function renderAnnualClosings(){
     body.innerHTML=clients.length?clients.map(client=>{
       const state=annualClosingState(client.id||client.name);
       const pending=annualPendingCorrections(state);
-      return `<tr class="annual-client-row" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong><small>${escapeHtml(client.cif||"Sin CIF")}</small></td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${annualProgressMarkup(annualStageProgress(state,stage))}${stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
-    }).join(""):'<tr><td colspan="5" class="table-empty">No hay personas jurídicas registradas.</td></tr>';
+      return `<tr class="annual-client-row${state.started?"":" annual-not-started"}" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong><small>${escapeHtml(client.cif||"Sin CIF")}</small></td><td data-annual-start>${annualStartMarkup(state)}</td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${state.started?annualProgressMarkup(annualStageProgress(state,stage)):annualLockedMarkup()}${state.started&&stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
+    }).join(""):'<tr><td colspan="6" class="table-empty">No hay personas jurídicas registradas.</td></tr>';
     body.querySelectorAll("[data-annual-client]").forEach(row=>{
       const client=clients.find(item=>(item.id||item.name)===row.dataset.annualClient);
       bindAnnualSubmissionControls(row,client.id||client.name);
-      const open=()=>openAnnualClosingModal(client);
+      bindAnnualStartControl(row,client);
+      const open=()=>{if(!annualClosingState(client.id||client.name).started){row.querySelector("[data-annual-start-button]")?.focus();return}openAnnualClosingModal(client)};
       row.addEventListener("click",open);
       row.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}});
     });
   }catch{
-    document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="5" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
+    document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="6" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
   }
+}
+function annualLockedMarkup(){
+  return `<div class="annual-locked" title="Pulsa «Iniciar cierre» para habilitar esta etapa"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Bloqueado</span></div>`;
+}
+function annualStartMarkup(state){
+  if(state.started){
+    const date=state.startedDate?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(state.startedDate+"T12:00:00")):"";
+    return `<div class="annual-start done" title="Cierre iniciado${date?` el ${date}`:""}"><span class="annual-start-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><div><strong>Iniciado</strong>${date?`<small>${date}</small>`:""}</div></div>`;
+  }
+  return `<button type="button" class="annual-start-button" data-annual-start-button><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>Iniciar cierre</button>`;
+}
+function bindAnnualStartControl(row,client){
+  const button=row.querySelector("[data-annual-start-button]");if(!button)return;
+  button.addEventListener("keydown",event=>event.stopPropagation());
+  button.addEventListener("click",async event=>{
+    event.stopPropagation();
+    const clientId=client.id||client.name,year=new Date().getFullYear();
+    const ok=await appConfirm({eyebrow:`CIERRE ANUAL · ${year}`,title:"Iniciar cierre",subtitle:client.name,message:"Se habilitarán las etapas de cierre contable, revisión contable y cierre anual de este cliente.",ok:"Iniciar cierre"});
+    if(!ok)return;
+    const state=annualClosingState(clientId,year);
+    state.started=true;state.startedDate=new Date().toISOString().slice(0,10);
+    saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state);
+  });
 }
 function annualSubmissionMarkup(state,clientId){
   const stagesComplete=annualClosingStages.every(stage=>annualStageProgress(state,stage)===100);
@@ -2022,6 +2048,7 @@ function openAnnualClosingModal(client){
   modal.dataset.clientName=client.name;
   document.querySelector("#annualClosingTitle").textContent=client.name;
   const state=annualClosingState(clientId);
+  if(!state.started)return;
   const firstPending=annualClosingStages.find(stage=>annualStageProgress(state,stage)<100);
   renderAnnualClosingStage(firstPending?.id||annualClosingStages.at(-1).id);
   modal.classList.add("open");modal.setAttribute("aria-hidden","false");
@@ -2134,8 +2161,12 @@ function openAnnualRecordUnlock(clientId){
 function updateAnnualClosingTableRow(clientId,state){
   const row=[...document.querySelectorAll("[data-annual-client]")].find(item=>item.dataset.annualClient===clientId);if(!row)return;
   const pending=annualPendingCorrections(state);row.dataset.pendingCorrections=String(pending);
+  row.classList.toggle("annual-not-started",!state.started);
+  const startCell=row.querySelector("[data-annual-start]");
+  if(startCell){startCell.innerHTML=annualStartMarkup(state);bindAnnualStartControl(row,{id:clientId,name:row.querySelector("td strong")?.textContent||clientId})}
   annualClosingStages.forEach(stage=>{
     const cell=row.querySelector(`[data-annual-progress="${stage.id}"]`);if(!cell)return;
+    if(!state.started){cell.innerHTML=annualLockedMarkup();return}
     cell.innerHTML=annualProgressMarkup(annualStageProgress(state,stage))+(stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:"");
   });
   const submission=row.querySelector("[data-annual-submission]");if(submission){submission.innerHTML=annualSubmissionMarkup(state,clientId);bindAnnualSubmissionControls(row,clientId)}
