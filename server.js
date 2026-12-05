@@ -546,7 +546,7 @@ http.createServer((req, res) => {
   if (requestPath === "/api/changes" && req.method === "GET") { if (!requireUser(req, res)) return;return json(res, 200, changes); }
   // Escrituras que avisan a las demás pantallas abiertas (cuando terminan).
   if (["POST", "PUT", "DELETE"].includes(req.method)) {
-    const area = requestPath.startsWith("/api/presupuestos") || requestPath.startsWith("/api/p/") ? "presupuestos" : requestPath === "/api/libros" ? "libros" : requestPath.startsWith("/api/billing") && requestPath !== "/api/billing/read" ? "facturacion" : requestPath.startsWith("/api/metadata/") ? "clientes" : requestPath.startsWith("/api/contabilidad/") ? "contabilidad" : "";
+    const area = requestPath.startsWith("/api/presupuestos") || requestPath.startsWith("/api/p/") ? "presupuestos" : requestPath === "/api/libros" ? "libros" : requestPath.startsWith("/api/billing") && requestPath !== "/api/billing/read" ? "facturacion" : requestPath.startsWith("/api/metadata/") ? "clientes" : requestPath.startsWith("/api/contabilidad/") ? "contabilidad" : requestPath.startsWith("/api/cierres/") ? "cierres" : "";
     if (area) res.on("finish", () => { if (res.statusCode < 400) markChanged(area); });
   }
   if (requestPath.startsWith("/api/push/") && push.handle(req, res, requestPath)) return;
@@ -1098,6 +1098,34 @@ http.createServer((req, res) => {
     const record = { userId: user.id, readAt: new Date().toISOString() };
     if (index >= 0) reads[index] = record;else reads.push(record);
     saveCollection(billingReadsFile, reads);return json(res, 200, { read: true });
+  }
+
+  // Cierres anuales compartidos por todo el despacho: { "2026": { "<cliente>": estado } } en DATA_DIR/cierres-anuales.json
+  if (requestPath === "/api/cierres" || requestPath.startsWith("/api/cierres/")) {
+    if (!requireUser(req, res)) return;
+    const file = path.join(dataDirectory, "cierres-anuales.json");
+    const load = () => { try { const v = JSON.parse(fs.readFileSync(file, "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+    const save = data => { fs.mkdirSync(dataDirectory, { recursive: true }); const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); fs.renameSync(tmp, file); };
+    if (requestPath === "/api/cierres" && req.method === "GET") {
+      const year = String(new URL(req.url, "http://x").searchParams.get("year") || "");
+      if (!/^\d{4}$/.test(year)) return json(res, 400, { error: "Año no válido." });
+      return json(res, 200, load()[year] || {});
+    }
+    const match = requestPath.match(/^\/api\/cierres\/(\d{4})\/(.+)$/);
+    if (match && req.method === "PUT") {
+      const year = match[1], client = cleanText(decodeURIComponent(match[2]), 200);
+      if (!client) return json(res, 400, { error: "Cliente no válido." });
+      return readJson(req, 256 * 1024).then(state => {
+        if (!state || typeof state !== "object" || Array.isArray(state)) return json(res, 400, { error: "Datos no válidos." });
+        const data = load(); data[year] = data[year] || {};
+        const previous = data[year][client] || {};
+        // Una vez iniciado, el cierre no vuelve a quedar sin iniciar por un guardado de otra pantalla desactualizada
+        if (previous.started && !state.started) { state.started = true; state.startedDate = state.startedDate || previous.startedDate || ""; }
+        data[year][client] = { ...state, updatedAt: new Date().toISOString() };
+        save(data); return json(res, 200, data[year][client]);
+      }).catch(() => json(res, 400, { error: "No se pudo guardar el cierre." }));
+    }
+    return json(res, 404, { error: "No encontrado." });
   }
 
   if (requestPath === "/api/inspections" && ["GET","POST"].includes(req.method)) {

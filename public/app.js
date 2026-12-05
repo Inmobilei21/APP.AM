@@ -1556,9 +1556,11 @@ function changeTaskStatus(id,status){
   if(!task||!taskStatuses.some(item=>item.id===status))return;
   task.status=status;saveTasks(tasks);syncTaskToAnnualCorrection(task);renderTaskBoard();
 }
-function syncTaskToAnnualCorrection(task){
+async function syncTaskToAnnualCorrection(task){
   if(task.sourceType!=="annualCorrection"||!task.sourceClientId||!task.sourceCorrectionId)return;
-  const year=Number(task.sourceYear)||new Date().getFullYear(),state=annualClosingState(task.sourceClientId,year);
+  const year=Number(task.sourceYear)||new Date().getFullYear();
+  if(!await loadAnnualClosings(year,true))return;
+  const state=annualClosingState(task.sourceClientId,year);
   const correction=state.reviewCorrections.find(item=>String(item.id)===String(task.sourceCorrectionId));if(!correction)return;
   correction.done=task.status==="done";correction.assigned=task.assigned||"";correction.dueDate=task.finalDate||"";
   saveAnnualClosingState(task.sourceClientId,state,year);
@@ -1826,9 +1828,34 @@ const annualClosingStages=[
   {id:"annual",label:"Cierre anual",tasks:annualClosingFiles.map(file=>file.label)}
 ];
 function annualClosingKey(clientId,year=new Date().getFullYear()){return `app-am-annual-closing-${year}-${clientId}`}
+// Los cierres se guardan en el servidor (compartidos por todo el despacho). Aquí se guarda una copia por año para
+// leerla al instante; el navegador solo conserva una copia de respaldo por si no hay conexión.
+const annualClosingServer={};
+async function loadAnnualClosings(year=new Date().getFullYear(),force=false){
+  if(annualClosingServer[year]&&!force)return annualClosingServer[year];
+  try{annualClosingServer[year]=await apiJson(`/api/cierres?year=${year}`)||{}}catch{}
+  return annualClosingServer[year]||null;
+}
+function annualClosingStored(clientId,year){
+  const remote=annualClosingServer[year];
+  if(remote)return remote[clientId]||{};
+  return JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"{}");
+}
+async function migrateLocalAnnualClosings(clientIds,year=new Date().getFullYear()){
+  const remote=annualClosingServer[year];if(!remote)return;
+  const uploads=[];
+  clientIds.forEach(clientId=>{
+    if(remote[clientId])return;
+    let local=null;try{local=JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"null")}catch{}
+    if(!local||typeof local!=="object")return;
+    remote[clientId]=local;
+    uploads.push(apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(local)}));
+  });
+  await Promise.allSettled(uploads);
+}
 function annualClosingState(clientId,year=new Date().getFullYear()){
   try{
-    const stored=JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"{}");
+    const stored=annualClosingStored(clientId,year);
     const state={};
     annualClosingStages.forEach(stage=>state[stage.id]=stage.tasks.map((_,index)=>stage.id==="annual"&&stored.annualFilesVersion!==1?false:Boolean(stored[stage.id]?.[index])));
     state.reviewCorrections=Array.isArray(stored.reviewCorrections)?stored.reviewCorrections.map(item=>({id:item.id||Date.now()+Math.random(),title:String(item.title||""),comment:String(item.comment||""),assigned:String(item.assigned||""),dueDate:String(item.dueDate||""),taskId:String(item.taskId||""),done:Boolean(item.done)})):[];
@@ -1842,7 +1869,26 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
     state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
   }
 }
-function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}
+function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){
+  try{localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}catch{}
+  if(annualClosingServer[year])annualClosingServer[year][clientId]=JSON.parse(JSON.stringify(state));
+  apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(state)}).catch(()=>{
+    appConfirm({title:"No se pudo guardar el cierre",message:"El cambio no ha llegado al servidor y tus compañeros no lo verán. Revisa la conexión y vuelve a hacerlo.",alertOnly:true});
+  });
+}
+// Otro compañero ha cambiado un cierre: se recarga y se actualiza la pantalla abierta
+window.addEventListener("app-am-changes",async event=>{
+  if(!event.detail?.areas?.includes("cierres"))return;
+  const year=new Date().getFullYear();
+  if(!annualClosingServer[year]&&!document.querySelector("#annualClosingRows"))return;
+  await loadAnnualClosings(year,true);
+  document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>updateAnnualClosingTableRow(row.dataset.annualClient,annualClosingState(row.dataset.annualClient,year)));
+  const modal=document.querySelector("#annualClosingModal.open");
+  if(modal&&!modal.contains(document.activeElement?.closest?.("input[type=text],textarea,select"))&&!document.querySelector("#reviewCorrectionForm:not([hidden])")){
+    const active=document.querySelector("[data-annual-stage].active")?.dataset.annualStage;
+    if(annualClosingState(modal.dataset.clientId,year).started)renderAnnualClosingStage(active||"accounting");
+  }
+});
 function annualPendingCorrections(state){return(state.reviewCorrections||[]).filter(item=>!item.done).length}
 function annualStageProgress(state,stage){
   if(stage.id==="review"){
@@ -1883,7 +1929,10 @@ async function renderAnnualClosings(){
     document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>{row.hidden=Boolean(query)&&!row.textContent.toLocaleLowerCase("es").includes(query)});
   });
   try{
-    const clients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&(client.personType||"juridica")==="juridica").sort((a,b)=>{
+    const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&(client.personType||"juridica")==="juridica");
+    if(!await loadAnnualClosings(year,true))throw new Error("Sin conexión con el servidor");
+    await migrateLocalAnnualClosings(activeClients.map(client=>client.id||client.name),year);
+    const clients=activeClients.sort((a,b)=>{
       const pendingDifference=annualPendingCorrections(annualClosingState(b.id||b.name))-annualPendingCorrections(annualClosingState(a.id||a.name));
       return pendingDifference||a.name.localeCompare(b.name,"es",{sensitivity:"base"});
     });
