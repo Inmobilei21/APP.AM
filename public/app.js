@@ -1862,11 +1862,12 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
     state.reviewNoCorrections=Boolean(stored.reviewNoCorrections);
     const anyProgress=annualClosingStages.some(stage=>state[stage.id].some(Boolean))||state.reviewCorrections.length>0||state.reviewNoCorrections||Boolean(stored.presented);
     state.started=Boolean(stored.started)||anyProgress;state.startedDate=String(stored.startedDate||"");
+    state.autoReview=stored.autoReview&&Array.isArray(stored.autoReview.results)?stored.autoReview:null;
     state.presented=Boolean(stored.presented);state.presentedDate=String(stored.presentedDate||"");state.formulationDate=String(stored.formulationDate||"");state.certificationSigned=Boolean(stored.certificationSigned);state.annualFilesVersion=stored.annualFilesVersion===1?1:0;
     return state;
   }catch{
     const state=Object.fromEntries(annualClosingStages.map(stage=>[stage.id,stage.tasks.map(()=>false)]));
-    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
+    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.autoReview=null;state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
   }
 }
 function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){
@@ -1957,25 +1958,105 @@ async function renderAnnualClosings(){
 function annualLockedMarkup(){
   return `<div class="annual-locked" title="Pulsa «Iniciar cierre» para habilitar esta etapa"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Bloqueado</span></div>`;
 }
+// Estado del cierre en la columna «Inicio»: sin iniciar (botón azul) · En proceso (naranja) · Finalizado (verde, al
+// marcar «Presentado» con su fecha)
+function annualClosingStatus(state){return state.presented&&state.presentedDate?"done":state.started?"progress":"idle"}
+function annualShortDate(value){return value?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(String(value).slice(0,10)+"T12:00:00")):""}
 function annualStartMarkup(state){
-  if(state.started){
-    const date=state.startedDate?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(state.startedDate+"T12:00:00")):"";
-    return `<div class="annual-start done" title="Cierre iniciado${date?` el ${date}`:""}"><span class="annual-start-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><div><strong>Iniciado</strong>${date?`<small>${date}</small>`:""}</div></div>`;
+  const status=annualClosingStatus(state);
+  if(status==="done")return `<button type="button" class="annual-status-pill done" data-annual-start-button title="Cierre presentado el ${annualShortDate(state.presentedDate)} · ver revisión automática"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Finalizado</button>`;
+  if(status==="progress"){
+    const incidents=(state.autoReview?.results||[]).reduce((sum,item)=>sum+(Number(item.incidents)||0),0);
+    return `<button type="button" class="annual-status-pill progress" data-annual-start-button title="Cierre iniciado${state.startedDate?` el ${annualShortDate(state.startedDate)}`:""} · ver revisión automática"><span class="annual-status-dot" aria-hidden="true"></span>En proceso${incidents?`<b title="${incidents} incidencia${incidents===1?"":"s"} en la revisión automática">${incidents}</b>`:""}</button>`;
   }
   return `<button type="button" class="annual-start-button" data-annual-start-button><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>Iniciar cierre</button>`;
 }
 function bindAnnualStartControl(row,client){
   const button=row.querySelector("[data-annual-start-button]");if(!button)return;
   button.addEventListener("keydown",event=>event.stopPropagation());
-  button.addEventListener("click",async event=>{
+  button.addEventListener("click",event=>{
     event.stopPropagation();
-    const clientId=client.id||client.name,year=new Date().getFullYear();
-    const ok=await appConfirm({eyebrow:`CIERRE ANUAL · ${year}`,title:"Iniciar cierre",subtitle:client.name,message:"Se habilitarán las etapas de cierre contable, revisión contable y cierre anual de este cliente.",ok:"Iniciar cierre"});
-    if(!ok)return;
-    const state=annualClosingState(clientId,year);
-    state.started=true;state.startedDate=new Date().toISOString().slice(0,10);
-    saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state);
+    const clientId=client.id||client.name,year=new Date().getFullYear(),state=annualClosingState(clientId,year);
+    if(!state.started){
+      state.started=true;state.startedDate=new Date().toISOString().slice(0,10);
+      saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state);
+      openAnnualAutoReview(client,{run:true});
+    }else openAnnualAutoReview(client);
   });
+}
+
+// Revisión automática al iniciar el cierre. De momento es una SIMULACIÓN: cuando se vincule la contabilidad (la base
+// de AMCOMTA del cliente), cada paso hará su comprobación real y devolverá sus incidencias.
+const annualAutoRuns=new Map();
+const ANNUAL_ICON_LOCK=`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+const ANNUAL_ICON_CHECK=`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+function annualAutoReviewTasks(){return annualClosingStages.find(stage=>stage.id==="accounting").tasks}
+async function simulateAnnualReviewTask(){
+  await new Promise(resolve=>setTimeout(resolve,1100+Math.random()*1300));
+  return Math.random()<.35?1+Math.floor(Math.random()*4):0;
+}
+function openAnnualAutoReview(client,{run=false}={}){
+  const clientId=client.id||client.name,year=new Date().getFullYear();
+  const running=annualAutoRuns.get(clientId);
+  if(running){running.shell.hidden=false;return}
+  document.querySelector(".annual-auto-shell")?.remove();
+  const tasks=annualAutoReviewTasks(),saved=annualClosingState(clientId,year).autoReview;
+  const shell=document.createElement("div");shell.className="annual-auto-shell";
+  shell.innerHTML=`<div class="annual-auto-backdrop" data-auto-close></div>
+    <section class="annual-auto" role="dialog" aria-modal="true" aria-labelledby="annualAutoTitle">
+      <header class="annual-auto-head"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2 id="annualAutoTitle">Revisión automática del cierre</h2><small>${escapeHtml(client.name)}</small></div><button type="button" class="modal-close" data-auto-close aria-label="Cerrar">×</button></header>
+      <div class="annual-auto-progress"><div class="annual-auto-bar"><span data-auto-bar></span></div><strong data-auto-count>0/${tasks.length}</strong></div>
+      <p class="annual-auto-status" data-auto-status></p>
+      <ol class="annual-auto-list">${tasks.map((task,index)=>`<li class="annual-auto-item pending" data-auto-item="${index}"><span class="annual-auto-icon">${ANNUAL_ICON_LOCK}</span><span class="annual-auto-title">${escapeHtml(task)}</span><span class="annual-auto-result"></span></li>`).join("")}</ol>
+      <footer class="annual-auto-foot"><small>Simulación: cuando se vincule la contabilidad, cada paso revisará los datos reales del cliente.</small><div><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="primary blue-button" data-auto-close>Cerrar</button></div></footer>
+    </section>`;
+  document.body.append(shell);
+  const items=[...shell.querySelectorAll("[data-auto-item]")],status=shell.querySelector("[data-auto-status]"),runButton=shell.querySelector("[data-auto-run]");
+  const setItem=(index,mode,incidents=0)=>{
+    const item=items[index];item.className=`annual-auto-item ${mode}`;
+    item.querySelector(".annual-auto-icon").innerHTML=mode==="done"?ANNUAL_ICON_CHECK:mode==="active"?'<span class="annual-auto-spinner" aria-label="Revisando"></span>':ANNUAL_ICON_LOCK;
+    item.querySelector(".annual-auto-result").innerHTML=mode!=="done"?"":incidents>0
+      ?`<span class="annual-auto-incidents" title="${incidents} incidencia${incidents===1?"":"s"}">${incidents}<small>incidencia${incidents===1?"":"s"}</small></span>`
+      :`<span class="annual-auto-ok" title="Sin incidencias">${ANNUAL_ICON_CHECK}</span>`;
+  };
+  const setProgress=done=>{shell.querySelector("[data-auto-bar]").style.width=`${Math.round(done/tasks.length*100)}%`;shell.querySelector("[data-auto-count]").textContent=`${done}/${tasks.length}`};
+  const summary=results=>{
+    const total=results.reduce((sum,item)=>sum+item.incidents,0),withIssues=results.filter(item=>item.incidents>0).length;
+    status.className="annual-auto-status "+(total?"warn":"ok");
+    status.textContent=total?`Revisión terminada: ${total} incidencia${total===1?"":"s"} en ${withIssues} tarea${withIssues===1?"":"s"}.`:"Revisión terminada sin incidencias.";
+  };
+  const close=()=>{if(annualAutoRuns.has(clientId))shell.hidden=true;else shell.remove();document.removeEventListener("keydown",keys)};
+  const keys=event=>{if(event.key==="Escape"&&!shell.hidden)close()};
+  document.addEventListener("keydown",keys);
+  shell.querySelectorAll("[data-auto-close]").forEach(button=>button.addEventListener("click",close));
+  const start=async()=>{
+    runButton.hidden=true;items.forEach((_,index)=>setItem(index,"pending"));setProgress(0);
+    annualAutoRuns.set(clientId,{shell});
+    const results=[];
+    try{
+      for(let index=0;index<tasks.length;index++){
+        setItem(index,"active");items[index].scrollIntoView({block:"nearest",behavior:"smooth"});
+        status.className="annual-auto-status";status.textContent=`Revisando: ${tasks[index]}…`;
+        const incidents=await simulateAnnualReviewTask(tasks[index],clientId,year);
+        results.push({task:tasks[index],incidents});setItem(index,"done",incidents);setProgress(index+1);
+      }
+      const state=annualClosingState(clientId,year);
+      state.autoReview={date:new Date().toISOString(),simulated:true,results};
+      saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state);
+      summary(results);
+    }finally{annualAutoRuns.delete(clientId);runButton.hidden=false;if(shell.hidden)shell.remove()}
+  };
+  runButton.addEventListener("click",start);
+  if(run)return start();
+  if(saved?.results?.length){
+    saved.results.forEach((item,index)=>{if(items[index])setItem(index,"done",Number(item.incidents)||0)});
+    setProgress(Math.min(saved.results.length,tasks.length));summary(saved.results.map(item=>({incidents:Number(item.incidents)||0})));
+    status.textContent+=` · ${new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(saved.date))}`;
+    runButton.hidden=false;
+  }else{
+    status.textContent="Todavía no se ha hecho la revisión automática de este cierre.";
+    runButton.textContent="Iniciar revisión";runButton.hidden=false;
+  }
 }
 function annualSubmissionMarkup(state,clientId){
   const stagesComplete=annualClosingStages.every(stage=>annualStageProgress(state,stage)===100);
