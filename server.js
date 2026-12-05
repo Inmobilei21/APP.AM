@@ -136,7 +136,7 @@ function readJson(req, limit = 4096) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", chunk => { body += chunk;if (body.length > limit) reject(new Error("Payload too large")); });
-    req.on("end", () => { try { resolve(JSON.parse(body || "{}")); } catch (error) { reject(error); } });
+    req.on("end", () => { try { resolve(Object.assign(JSON.parse(body || "{}"), req.ppForzar || {})); } catch (error) { reject(error); } });
     req.on("error", reject);
   });
 }
@@ -213,6 +213,7 @@ function cookieValue(req, name) {
   return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
 }
 function currentUser(req) {
+  if (req.ppCliente) return req.ppCliente;
   const token = cookieValue(req, "app_am_session"), session = sessions.get(token);
   if (!session) return null;
   if (session.expires < Date.now()) { sessions.delete(token);saveSessions();return null; }
@@ -526,10 +527,22 @@ function checkDueTasks() {
 }
 setInterval(checkDueTasks, 60 * 1000).unref?.();
 const presupuestos = require("./presupuestos")({ dataDirectory, davRequest, json, readJson, readBuffer, requireUser, cleanText, loadCollection, saveCollection, billingFile, notify: (type, payload) => push.notify(adminIds(), type, payload) });
+// Citas reservadas en la web (Cal.com): aviso a los administradores.
+const citasWeb = require("./citas-web")({ push, adminIds, json });
+// La web de ProPymes sin Wix: consultas y candidaturas de sus formularios, y su blog (Gestión › Web).
+const puentePP = require("./puente-pp")({ json, readJson, loadCollection, messagesFile, push, adminIds });
+const videosVirales = require("./videos-virales")({ webdavBaseUrl, davHeaders });
+const instagram = require("./instagram")({ dataDirectory, push, adminIds, json, readJson, requireUser, videosVirales });
+const portalClientes = require("./portal-clientes")({ loadMetadata, json, readJson, requireUser });
+const webDespacho = require("./web-despacho")({ dataDirectory, loadCollection, saveCollection, davRequest, push, adminIds, json, readJson, requireUser });
+const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, requireUser, loadMetadata, davRequest, push, adminIds });
+const portadaWeb = require("./portada-web")();
+const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 
 http.createServer((req, res) => {
   const requestPath = req.url.split("?")[0];
+  if (puentePP(req, res, requestPath)) return;
   if (requestPath === "/api/changes" && req.method === "GET") { if (!requireUser(req, res)) return;return json(res, 200, changes); }
   // Escrituras que avisan a las demás pantallas abiertas (cuando terminan).
   if (["POST", "PUT", "DELETE"].includes(req.method)) {
@@ -537,6 +550,13 @@ http.createServer((req, res) => {
     if (area) res.on("finish", () => { if (res.statusCode < 400) markChanged(area); });
   }
   if (requestPath.startsWith("/api/push/") && push.handle(req, res, requestPath)) return;
+  if (portadaWeb(req, res, requestPath)) return;
+  if (citasWeb.handle(req, res, requestPath)) return;
+  if (webDespacho.handle(req, res, requestPath)) return;
+  if (portalClientes(req, res, requestPath)) return;
+  if (instagram(req, res, requestPath)) return;
+  if (docNotas(req, res, requestPath)) return;
+  if (firmasDocs(req, res, requestPath)) return;
   // Agenda compartida del calendario (antes solo vivía en cada navegador)
   if (requestPath === "/api/calendario" && ["GET", "PUT"].includes(req.method)) {
     if (!requireUser(req, res)) return;
@@ -855,6 +875,41 @@ http.createServer((req, res) => {
       if (changed) saveCollection(messagesFile, messages);
       return json(res, 200, { read: true });
     }).catch(() => json(res, 400, { error: "No se pudo marcar la conversación como leída." }));
+  }
+  // Fotos de perfil de los clientes (las ponen ellos en la app de ProPymes): carpeta → fecha.
+  if (requestPath === "/api/fotos-clientes" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    try { return json(res, 200, JSON.parse(fs.readFileSync(path.join(dataDirectory, "fotos-clientes.json"), "utf8")) || {}); } catch { return json(res, 200, {}); }
+  }
+  // Puente con ProPymes: la app de PP usa el servidor de archivos a través de esta app (solo CLIENTES/…).
+  // Con la clave compartida PP_PUENTE_CLAVE. Cuerpo: { method, path, depth, contentType, data (base64) }.
+  if (requestPath === "/api/puente/dav" && req.method === "POST") {
+    const clave = String(process.env.PP_PUENTE_CLAVE || ""), dada = Buffer.from(String(req.headers["x-clave"] || ""));
+    if (!clave || dada.length !== Buffer.byteLength(clave) || !crypto.timingSafeEqual(dada, Buffer.from(clave))) { req.resume(); return json(res, 403, { error: "No autorizado." }); }
+    return readJson(req, 30 * 1024 * 1024).then(async input => {
+      const method = String(input.method || "").toUpperCase();
+      if (!["PROPFIND", "GET", "PUT", "MKCOL", "DELETE"].includes(method)) return json(res, 400, { error: "Operación no permitida." });
+      let partes; try { partes = cleanDavPath(input.path); } catch { return json(res, 400, { error: "Ruta no válida." }); }
+      if (partes[0] !== "CLIENTES" || partes.length < 2) return json(res, 403, { error: "Solo la carpeta CLIENTES." });
+      const esFoto = partes.length === 3 && partes[2] === ".foto-perfil.jpg";
+      if (method === "DELETE" && !esFoto) return json(res, 403, { error: "Solo se puede borrar la foto de perfil." });
+      const headers = {};
+      if (input.depth !== undefined) headers.Depth = String(input.depth) === "0" ? "0" : "1";
+      if (input.contentType) headers["Content-Type"] = String(input.contentType).slice(0, 120);
+      const options = { method, headers };
+      if (method === "PROPFIND") options.body = webdavProperties;
+      if (method === "PUT") { const datos = Buffer.from(String(input.data || ""), "base64"); options.body = datos; headers["Content-Length"] = String(datos.length); }
+      try {
+        const r = await davRequest(partes.join("/"), options), cuerpo = Buffer.from(await r.arrayBuffer());
+        // Foto de perfil que pone el cliente desde la app de ProPymes: se apunta para mostrarla en su carpeta.
+        if (esFoto && (method === "PUT" || method === "DELETE")) {
+          const fotos = (() => { try { return JSON.parse(fs.readFileSync(path.join(dataDirectory, "fotos-clientes.json"), "utf8")) || {}; } catch { return {}; } })();
+          if (method === "PUT") fotos[partes[1]] = Date.now(); else delete fotos[partes[1]];
+          fs.mkdirSync(dataDirectory, { recursive: true }); fs.writeFileSync(path.join(dataDirectory, "fotos-clientes.json"), JSON.stringify(fotos));
+        }
+        return json(res, 200, { status: r.status, contentType: r.headers.get("content-type") || "", data: cuerpo.toString("base64") });
+      } catch (error) { return json(res, 200, { status: error.status || 502, error: error.message }); }
+    }).catch(() => json(res, 400, { error: "Petición no válida." }));
   }
   // Puente con ProPymes: los clientes de la demo de ProPymes escriben a Álvaro Molinero.
   // Sin sesión, pero solo con la clave compartida PP_PUENTE_CLAVE (si no está definida, queda desactivado).
