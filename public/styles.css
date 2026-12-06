@@ -6787,3 +6787,22 @@ html.annual-auto-lock,html.annual-auto-lock body{overflow:hidden!important;overs
 @media(max-width:600px){.annual-auto-detail,.annual-auto-detail.ok{margin-left:0;padding-left:14px}.annual-auto-detail.ok{margin:0 12px 12px}.annual-auto-detail-actions{flex-direction:column;align-items:stretch}.annual-auto-readonly{margin:8px 16px 0}.annual-auto-dock{right:12px;left:12px;bottom:calc(84px + env(safe-area-inset-bottom));align-items:stretch}.annual-auto-chip{max-width:none}}
 .annual-auto-list{grid-auto-rows:max-content;align-content:start;min-height:0}
 .annual-auto-item{flex-shrink:0}
+
+/* Revisión automática: comentarios en las incidencias corregidas a mano */
+.annual-auto-detail li{flex-wrap:wrap}
+.annual-auto-detail li label{flex:1}
+.annual-auto-incident-tags{flex:0 0 auto;display:flex;align-items:center;gap:6px}
+.annual-auto-comment-btn{width:28px;height:28px;border:1px solid #cfd7ea;border-radius:8px;background:#fff;color:var(--blue);display:grid;place-items:center;cursor:pointer}
+.annual-auto-comment-btn:hover,.annual-auto-comment-btn.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.annual-auto-comment-form,.annual-auto-comment{flex:1 0 100%;margin-top:8px}
+.annual-auto-comment-form label{display:grid;gap:5px;color:#536078;font-size:11px;font-weight:800}
+.annual-auto-comment-form textarea{width:100%;box-sizing:border-box;border:1px solid #cfd7ea;border-radius:9px;padding:9px 10px;font:inherit;font-size:12.5px;color:var(--ink);background:#fff;resize:vertical}
+.annual-auto-comment-form textarea:focus{outline:2px solid rgba(10,26,63,.18);border-color:var(--blue)}
+.annual-auto-comment-form>div{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.annual-auto-comment-form button{height:32px;padding:0 12px;font-size:11.5px}
+.annual-auto-comment{position:relative;padding:9px 11px;border-left:3px solid var(--blue);border-radius:8px;background:#fff}
+.annual-auto-comment p{margin:0;font-size:12.5px;color:var(--ink);white-space:pre-wrap}
+.annual-auto-comment small{display:block;margin-top:4px;color:var(--muted);font-size:10.5px;font-weight:700}
+.annual-auto-comment button{position:absolute;top:7px;right:8px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.annual-auto-comment p{padding-right:44px}
+.annual-auto-detail li .annual-auto-comment-form label{display:grid;flex:none;gap:5px;cursor:default}

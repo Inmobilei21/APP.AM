@@ -2028,8 +2028,9 @@ function annualInventIncidents(taskIndex,count,random=Math.random,year=new Date(
 }
 async function simulateAnnualReviewTask(taskIndex,previous){
   await new Promise(resolve=>setTimeout(resolve,1100+Math.random()*1300));
-  // Si ya se revisó antes: las corregidas desaparecen y las pendientes siguen. Si no, se inventan unas cuantas.
-  if(previous)return previous.incidents.filter(item=>!item.done).map(item=>({...item}));
+  // Si ya se revisó antes: las pendientes siguen, las corregidas sin comentario desaparecen y las corregidas con
+  // comentario (justificadas, p. ej. una factura de diciembre aún sin pagar) se mantienen con su comentario.
+  if(previous)return previous.incidents.filter(item=>!item.done||item.comment).map(item=>({...item}));
   return Math.random()<.35?annualInventIncidents(taskIndex,1+Math.floor(Math.random()*4)):[];
 }
 
@@ -2050,7 +2051,12 @@ function annualAutoItemHtml(panel,task,index,mode,result,editable){
   let detail="";
   if(open){
     detail=!total?`<div class="annual-auto-detail ok"><span>${ANNUAL_ICON_CHECK}</span><p><strong>Este proceso está correcto</strong><small>No se ha encontrado ninguna incidencia en esta revisión.</small></p></div>`
-      :`<div class="annual-auto-detail"><ul>${result.incidents.map(item=>`<li class="${item.done?"fixed":""}"><label>${editable?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}" ${item.done?"checked":""}>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`}<span><strong>${escapeHtml(item.text)}</strong><small>${escapeHtml(item.where||"")}</small></span></label>${item.done?"<em>Corregida</em>":""}</li>`).join("")}</ul>
+      :`<div class="annual-auto-detail"><ul>${result.incidents.map(item=>{
+        const key=`${index}:${item.id}`,writing=editable&&panel.commenting===key,showing=!writing&&item.comment&&panel.comments.has(key);
+        const comment=writing?`<div class="annual-auto-comment-form"><label>Comentario sobre la corrección<textarea data-auto-comment-text rows="3" maxlength="600" placeholder="Ej.: es el saldo de una factura del 30 de diciembre que aún no se ha pagado.">${escapeHtml(item.comment||"")}</textarea></label><div><button type="button" class="secondary-button" data-auto-comment-skip>${item.comment?"Cancelar":"Sin comentario"}</button><button type="button" class="primary blue-button" data-auto-comment-save="${escapeHtml(key)}">Guardar comentario</button></div></div>`
+          :showing?`<div class="annual-auto-comment"><p>${escapeHtml(item.comment)}</p><small>${escapeHtml(item.commentBy||"")}${item.commentAt?` · ${annualDateTime(item.commentAt)}`:""}</small>${editable?`<button type="button" data-auto-comment-edit="${escapeHtml(key)}">Editar</button>`:""}</div>`:"";
+        return `<li class="${item.done?"fixed":""}"><label>${editable?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}" ${item.done?"checked":""}>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`}<span><strong>${escapeHtml(item.text)}</strong><small>${escapeHtml(item.where||"")}</small></span></label><span class="annual-auto-incident-tags">${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?"<em>Corregida</em>":""}</span>${comment}</li>`;
+      }).join("")}</ul>
         ${editable?`<div class="annual-auto-detail-actions"><small>${pending?"Corrige en la contabilidad, marca las incidencias corregidas y vuelve a revisar este proceso.":"Todas marcadas como corregidas. Vuelve a revisar para confirmarlo."}</small><button type="button" data-auto-recheck="${index}">↻ Volver a revisar</button></div>`:""}</div>`;
   }
   return `<li class="annual-auto-item ${mode}${open?" open":""}" data-auto-item="${index}"><div class="annual-auto-row"${mode==="done"?` role="button" tabindex="0" aria-expanded="${open}" data-auto-toggle="${index}"`:""}><span class="annual-auto-icon">${icon}</span><span class="annual-auto-title">${escapeHtml(task)}</span><span class="annual-auto-result">${right}</span>${mode==="done"?`<span class="annual-auto-chevron">${ANNUAL_ICON_CHEVRON}</span>`:""}</div>${detail}</li>`;
@@ -2141,17 +2147,18 @@ function openAnnualAutoReview(client,{run=false}={}){
   let panel=annualAutoPanels.get(clientId);
   if(!panel){
     const shell=document.createElement("div");shell.className="annual-auto-shell";shell.hidden=true;
-    shell.innerHTML=`<div class="annual-auto-backdrop" data-auto-min></div>
+    shell.innerHTML=`<div class="annual-auto-backdrop" data-auto-close></div>
       <section class="annual-auto" tabindex="-1" role="dialog" aria-modal="true" aria-label="Revisión automática del cierre de ${escapeHtml(client.name)}">
         <header class="annual-auto-head"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2>Revisión automática del cierre</h2><small>${escapeHtml(client.name)}</small></div><div class="annual-auto-head-actions"><button type="button" class="annual-auto-min" data-auto-min aria-label="Minimizar" title="Minimizar para seguir trabajando">–</button><button type="button" class="modal-close" data-auto-close aria-label="Cerrar">×</button></div></header>
         <div class="annual-auto-progress"><div class="annual-auto-bar"><span data-auto-bar></span></div><strong data-auto-count>0/0</strong></div>
         <div class="annual-auto-status" data-auto-status></div>
         <p class="annual-auto-readonly" data-auto-readonly hidden>Revisión anterior, solo de consulta. Únicamente se puede modificar la última.</p>
         <ol class="annual-auto-list"></ol>
-        <footer class="annual-auto-foot"><small>Simulación: cuando se vincule la contabilidad, cada paso revisará los datos reales del cliente.</small><div><button type="button" class="secondary-button" data-auto-latest hidden>Ver la última</button><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="primary blue-button" data-auto-min>Minimizar</button></div></footer>
+        <footer class="annual-auto-foot"><small>Simulación: cuando se vincule la contabilidad, cada paso revisará los datos reales del cliente.</small><div><button type="button" class="secondary-button" data-auto-latest hidden>Ver la última</button><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="primary blue-button" data-auto-close>Cerrar</button></div></footer>
       </section>`;
     document.body.append(shell);
-    panel={clientId,client,year,shell,chip:null,running:false,live:null,recheck:null,view:-1,open:new Set()};
+    panel={clientId,client,year,shell,chip:null,running:false,live:null,recheck:null,view:-1,open:new Set(),comments:new Set(),commenting:null};
+    const findIncident=key=>{const [i,id]=String(key).split(":"),state=annualClosingState(clientId,year),item=(state.autoReviews||[]).at(-1)?.results?.[Number(i)]?.incidents?.find(entry=>entry.id===id);return{state,item}};
     annualAutoPanels.set(clientId,panel);
     shell.addEventListener("click",event=>{
       const target=event.target;
@@ -2160,11 +2167,26 @@ function openAnnualAutoReview(client,{run=false}={}){
       if(target.closest("[data-auto-run]"))return runAnnualAutoReview(panel);
       if(target.closest("[data-auto-latest]")){panel.view=-1;panel.open.clear();return renderAnnualAutoPanel(panel)}
       const recheck=target.closest("[data-auto-recheck]");if(recheck)return recheckAnnualAutoTask(panel,Number(recheck.dataset.autoRecheck));
+      const showComment=target.closest("[data-auto-comment-toggle]");
+      if(showComment){const key=showComment.dataset.autoCommentToggle;panel.comments.has(key)?panel.comments.delete(key):panel.comments.add(key);return renderAnnualAutoPanel(panel)}
+      const editComment=target.closest("[data-auto-comment-edit]");
+      if(editComment){panel.commenting=editComment.dataset.autoCommentEdit;renderAnnualAutoPanel(panel);return shell.querySelector("[data-auto-comment-text]")?.focus()}
+      if(target.closest("[data-auto-comment-skip]")){panel.commenting=null;return renderAnnualAutoPanel(panel)}
+      const saveComment=target.closest("[data-auto-comment-save]");
+      if(saveComment){
+        const key=saveComment.dataset.autoCommentSave,text=shell.querySelector("[data-auto-comment-text]")?.value.trim()||"",{state,item}=findIncident(key);
+        if(item){
+          if(text){item.comment=text;item.commentBy=signedInUser?.name||"";item.commentAt=new Date().toISOString();panel.comments.add(key)}
+          else{delete item.comment;delete item.commentBy;delete item.commentAt}
+          saveAnnualClosingState(clientId,state,year);
+        }
+        panel.commenting=null;return renderAnnualAutoPanel(panel);
+      }
       const toggle=target.closest("[data-auto-toggle]");
       if(toggle){const i=Number(toggle.dataset.autoToggle);panel.open.has(i)?panel.open.delete(i):panel.open.add(i);renderAnnualAutoPanel(panel)}
     });
     shell.addEventListener("keydown",event=>{
-      if(event.key==="Escape"){event.stopPropagation();return closeAnnualAutoPanel(panel)}
+      if(event.key==="Escape"){event.stopPropagation();if(panel.commenting){panel.commenting=null;return renderAnnualAutoPanel(panel)}return closeAnnualAutoPanel(panel)}
       const toggle=event.target.closest?.("[data-auto-toggle]");
       if(toggle&&(event.key==="Enter"||event.key===" ")){event.preventDefault();toggle.click();shell.querySelector(`[data-auto-toggle="${toggle.dataset.autoToggle}"]`)?.focus()}
     });
@@ -2173,7 +2195,11 @@ function openAnnualAutoReview(client,{run=false}={}){
       if(fix){
         const i=Number(fix.dataset.autoFix),state=annualClosingState(clientId,year),last=(state.autoReviews||[]).at(-1),item=last?.results?.[i]?.incidents?.find(entry=>entry.id===fix.value);
         if(item){item.done=fix.checked;saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state)}
-        return renderAnnualAutoPanel(panel);
+        // Al marcarla como corregida a mano se abre el recuadro para explicar la corrección
+        panel.commenting=fix.checked&&item?`${i}:${item.id}`:null;
+        renderAnnualAutoPanel(panel);
+        if(panel.commenting){const box=shell.querySelector("[data-auto-comment-text]");box?.focus();box?.closest("li")?.scrollIntoView({block:"nearest",behavior:"smooth"})}
+        return;
       }
       const history=event.target.closest("[data-auto-history]");
       if(history){panel.view=Number(history.value);panel.open.clear();renderAnnualAutoPanel(panel)}
