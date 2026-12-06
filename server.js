@@ -590,7 +590,7 @@ const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, req
 const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
-const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties });
+const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties, loadDeclarations, loadMetadata });
 
 http.createServer((req, res) => {
   const requestPath = req.url.split("?")[0];

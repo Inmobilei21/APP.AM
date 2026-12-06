@@ -276,7 +276,8 @@ module.exports = function ({ dataDirectory }) {
     // Cierre anual: cuentas de patrimonio (capital, reservas, resultados, dividendos) con su saldo de apertura a 01/01,
     // lo movido en el ejercicio (sin apertura, regularización ni cierre) y los asientos que tocan la 129 (aplicación del
     // resultado del ejercicio anterior). Importes con signo: positivo = saldo deudor, negativo = saldo acreedor.
-    const EQUITY = /^(10|11|12|526|557)/;
+    // También bancos (57) y proveedores, acreedores y clientes (40 a 43) para la conciliación y los saldos pendientes
+    const EQUITY = /^(10|11|12|526|557|57|40|41|42|43)/;
     const equityEntries = new Map();
     for (const row of rows("Movimientos", ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"])) {
       const code = text(row.Cuenta), fecha = isoDay(row.Fecha);if (!fecha) continue;
@@ -288,7 +289,7 @@ module.exports = function ({ dataDirectory }) {
       if (/CIERRE/i.test(concepto)) entry.cierre = true;
       if (/REGULARIZ/i.test(concepto)) entry.regularizacion = true;
       if (/^[67]/.test(code)) entry.pyg = true;
-      if (EQUITY.test(code)) { const amount = money(row, "Importe Euro", "Importe"), debit = isTrue(row.Debe) || row.Debe === true;entry.lines.push({ cuenta: code, importe: Math.round((debit ? amount : -amount) * 100) / 100 }); }
+      if (EQUITY.test(code) && code.length === digits) { const amount = money(row, "Importe Euro", "Importe"), debit = isTrue(row.Debe) || row.Debe === true;entry.lines.push({ cuenta: code, importe: Math.round((debit ? amount : -amount) * 100) / 100 }); }
     }
     const equity = new Map(), aplicacion = [];
     for (const entry of equityEntries.values()) {
@@ -306,7 +307,7 @@ module.exports = function ({ dataDirectory }) {
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 11;
+  const VERSION = 12;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")
