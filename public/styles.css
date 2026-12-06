@@ -6929,3 +6929,27 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .annual-auto-row{border-radius:13px}
 .annual-auto-note::after{bottom:auto;top:calc(100% + 8px);left:0;transform:none}
 .annual-auto-note::after{font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-style:normal;font-size:11.5px;font-weight:600}
+
+/* Revisión del cierre: «Ver mayor» de una cuenta */
+.annual-auto-mayor-btn{height:26px;padding:0 9px;border:1px solid #cfd7ea;border-radius:8px;background:#fff;color:var(--blue);font:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.annual-auto-mayor-btn:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
+.annual-mayor-shell{position:fixed;inset:0;z-index:3500;display:grid;place-items:center;padding:16px}
+.annual-mayor-backdrop{position:absolute;inset:0;background:rgba(10,26,63,.35)}
+.annual-mayor{position:relative;width:min(860px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:#fff;border-radius:18px;box-shadow:0 30px 70px rgba(10,26,63,.32);overflow:hidden;animation:annualAutoIn .2s ease}
+.annual-mayor>header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 20px 10px;height:auto!important}
+.annual-mayor>header h3{margin:2px 0;font-size:18px}
+.annual-mayor>header small{color:var(--muted);font-size:12px;font-weight:700}
+.annual-mayor-body{padding:0 20px 18px;overflow:auto;display:flex;flex-direction:column;min-height:0}
+.annual-mayor-summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.annual-mayor-summary span{padding:8px 12px;border:1px solid #e4e8f0;border-radius:10px;background:#f7f9fc;font-size:12px;color:#536078}
+.annual-mayor-summary b{color:var(--ink);margin-left:4px}
+.annual-mayor-note{margin:0 0 10px;padding:8px 11px;border-radius:9px;background:#fff4e5;color:#8a4b00;font-size:12px;font-weight:700}
+.annual-mayor-table{overflow:auto;border:1px solid #e4e8f0;border-radius:12px}
+.annual-mayor-table table{width:100%;border-collapse:collapse;font-size:12px}
+.annual-mayor-table th{position:sticky;top:0;background:#f3f6fc;text-align:left;padding:8px 10px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#536078}
+.annual-mayor-table td{padding:7px 10px;border-top:1px solid #eef1f6;color:var(--ink)}
+.annual-mayor-table .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.annual-mayor-table tr.fuera td{color:#a3abba;background:#fafbfc}
+.annual-mayor-table tr.especial td{background:#f6f8ff}
+.annual-mayor-table em{font-style:normal;font-size:10px;font-weight:800;color:#c25e00;margin-left:4px}
+.annual-mayor-loading{color:var(--muted);font-size:13px}

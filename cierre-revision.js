@@ -184,7 +184,7 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
     if (!banks.length) return { incidents: [{ id: "sin-572", text: "No hay subcuentas de bancos (572) con movimientos en la contabilidad", where: `Ejercicio ${ej}`, warning: true }], info };
     for (const c of banks) {
       const s = saldo(c);
-      incidents.push({ id: `banco-${c.cuenta}`, confirm: true, text: `${c.nombre || "Banco"} · ${c.cuenta}`, where: `Saldo en contabilidad: ${eur(Math.abs(s))}${s < -0.01 ? " ACREEDOR (revisa si es un descubierto o un error)" : ""} · cotéjalo con el extracto a 31/12/${ej} y márcalo como correcto` });
+      incidents.push({ id: `banco-${c.cuenta}`, cuenta: c.cuenta, confirm: true, text: `${c.nombre || "Banco"} · ${c.cuenta}`, where: `Saldo en contabilidad: ${eur(Math.abs(s))}${s < -0.01 ? " ACREEDOR (revisa si es un descubierto o un error)" : ""} · cotéjalo con el extracto a 31/12/${ej} y márcalo como correcto` });
     }
     info.push(`${banks.length} cuenta${banks.length === 1 ? "" : "s"} de bancos. Saldo total: ${eur(r2(banks.reduce((t, c) => t + saldo(c), 0)))}.`);
     return { incidents, info };
@@ -200,9 +200,9 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
       const s = saldo(c), apertura = r2(c.apertura), name = `${c.cuenta}${c.nombre ? ` · ${c.nombre}` : ""}`;
       if (Math.abs(s) < 0.01) { ceros++; continue; }
       const proveedor = /^4[01]/.test(c.cuenta), cliente = /^43/.test(c.cuenta), tipo = proveedor ? "proveedor/acreedor" : cliente ? "cliente" : "cuenta";
-      if ((proveedor && s > 0.01) || (cliente && s < -0.01)) incidents.push({ id: `naturaleza-${c.cuenta}`, text: `Saldo ${s > 0 ? "deudor" : "acreedor"} en una cuenta de ${tipo}: no corresponde con su naturaleza`, where: `${name} · saldo ${s > 0 ? "deudor" : "acreedor"} de ${eur(Math.abs(s))}` });
-      else if (Math.abs(apertura) >= 0.01 && Math.abs(s - apertura) < 0.01 && Math.abs(r2(c.movimientos)) < 0.01) incidents.push({ id: `deterioro-${c.cuenta}`, confirm: true, text: `Posible deterioro: el saldo no se ha movido desde el 01/01/${ej}`, where: `${name} · ${eur(Math.abs(s))} sin cobrar ni pagar en todo el ejercicio` });
-      else incidents.push({ id: `pendiente-${c.cuenta}`, confirm: true, text: `Saldo pendiente de ${cliente ? "cobro" : "pago"}`, where: `${name} · ${eur(Math.abs(s))}` });
+      if ((proveedor && s > 0.01) || (cliente && s < -0.01)) incidents.push({ id: `naturaleza-${c.cuenta}`, cuenta: c.cuenta, text: `Saldo ${s > 0 ? "deudor" : "acreedor"} en una cuenta de ${tipo}: no corresponde con su naturaleza`, where: `${name} · saldo ${s > 0 ? "deudor" : "acreedor"} de ${eur(Math.abs(s))}` });
+      else if (Math.abs(apertura) >= 0.01 && Math.abs(s - apertura) < 0.01 && Math.abs(r2(c.movimientos)) < 0.01) incidents.push({ id: `deterioro-${c.cuenta}`, cuenta: c.cuenta, confirm: true, text: `Posible deterioro: el saldo no se ha movido desde el 01/01/${ej}`, where: `${name} · ${eur(Math.abs(s))} sin cobrar ni pagar en todo el ejercicio` });
+      else incidents.push({ id: `pendiente-${c.cuenta}`, cuenta: c.cuenta, confirm: true, text: `Saldo pendiente de ${cliente ? "cobro" : "pago"}`, where: `${name} · ${eur(Math.abs(s))}` });
     }
     info.push(`${list.length} cuentas revisadas (400 a 439): ${ceros} con saldo 0 (correctas) y ${list.length - ceros} con saldo.`);
     return { incidents, info };
@@ -230,7 +230,7 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
     if (found.at31.length) info.push(`Periodificación a 31/12/${ej}: ${describe(found.at31, found.amount)}.`);
     else if (found.others.length) incidents.push({ id: "periodificacion-fecha", text: `El asiento de periodificación del préstamo no está a 31/12/${ej}`, where: `Hecho el ${describe(found.others, found.amount)}`, warning: true });
     else incidents.push({ id: "periodificacion", text: `No hay asiento de periodificación del préstamo a 31/12/${ej}`, where: `Cuenta 170 · saldo a largo plazo: ${eur(saldo170)} · hay que reclasificar a la 520 la parte que vence en ${ej + 1} (según el cuadro de amortización del préstamo)` });
-    for (const c of largo.filter(c => saldo(c) > 0.01)) incidents.push({ id: `170-deudor-${c.cuenta}`, text: "Préstamo a largo plazo con saldo deudor", where: `${c.cuenta}${c.nombre ? ` · ${c.nombre}` : ""} · ${eur(saldo(c))}: se ha reclasificado o pagado de más` });
+    for (const c of largo.filter(c => saldo(c) > 0.01)) incidents.push({ id: `170-deudor-${c.cuenta}`, cuenta: c.cuenta, text: "Préstamo a largo plazo con saldo deudor", where: `${c.cuenta}${c.nombre ? ` · ${c.nombre}` : ""} · ${eur(saldo(c))}: se ha reclasificado o pagado de más` });
     return { incidents, info };
   }
 

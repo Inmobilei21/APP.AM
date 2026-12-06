@@ -285,6 +285,8 @@ module.exports = function ({ dataDirectory }) {
     const equityEntries = new Map();
     for (const row of rows("Movimientos", ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"])) {
       const code = text(row.Cuenta), fecha = isoDay(row.Fecha);if (!fecha) continue;
+      // Solo el ejercicio de la base: puede llevar movimientos de otros años, que no cuentan para los saldos
+      if (pygYear && fecha.slice(0, 4) !== pygYear) continue;
       const key = `${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`;
       let entry = equityEntries.get(key);
       if (!entry) { entry = { fecha, asiento: text(row.Asiento), concepto: "", pyg: false, lines: [] };equityEntries.set(key, entry); }
@@ -319,7 +321,7 @@ module.exports = function ({ dataDirectory }) {
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 13;
+  const VERSION = 14;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")
@@ -432,9 +434,26 @@ module.exports = function ({ dataDirectory }) {
     const item = (record.fichasNuevas || []).find(f => f.cuenta === cuenta);if (item) { item.estado = "pendiente";item.mensaje = ""; }
     fs.writeFileSync(fileFor(client), JSON.stringify(record));return withNewAccounts(record);
   }
+  // Mayor de una cuenta leído directamente de la base guardada (para comprobar los saldos de la revisión del cierre).
+  // Devuelve todos los movimientos de la cuenta, marcando los que no son del ejercicio de la base.
+  async function mayor(client, cuenta) {
+    const file = mdbFor(client);if (!fs.existsSync(file)) return null;
+    const { default: MDBReader } = await import("mdb-reader");
+    const db = new MDBReader(fs.readFileSync(file)), names = new Set(db.getTableNames());
+    const general = names.has("General") ? db.getTable("General").getData()[0] || {} : {};
+    const inicio = general["Fecha Inicio"] instanceof Date ? general["Fecha Inicio"] : null, ejercicio = inicio ? String(inicio.getUTCFullYear()) : "";
+    const iso = value => value instanceof Date ? value.toISOString().slice(0, 10) : "";
+    const nombre = names.has("Cuentas") ? text(db.getTable("Cuentas").getData({ columns: ["Código", "Nombre"] }).find(row => text(row["Código"]) === cuenta)?.Nombre) : "";
+    const movimientos = (names.has("Movimientos") ? db.getTable("Movimientos").getData({ columns: ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"] }) : [])
+      .filter(row => text(row.Cuenta) === cuenta)
+      .map(row => { const amount = Math.round((Number(row["Importe Euro"] ?? row.Importe) || 0) * 100) / 100, debit = isTrue(row.Debe) || row.Debe === true, fecha = iso(row.Fecha), concepto = text(row["Ampliación"]);
+        return { fecha, asiento: text(row.Asiento), contabilidad: text(row.Contabilidad), concepto, debe: debit ? amount : 0, haber: debit ? 0 : amount, fuera: Boolean(ejercicio && fecha.slice(0, 4) !== ejercicio), especial: text(row.Asiento) === "0" || /APERTURA|CIERRE|REGULARIZ/i.test(concepto) ? (/CIERRE/i.test(concepto) ? "cierre" : /REGULARIZ/i.test(concepto) ? "regularizacion" : "apertura") : "" }; })
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || Number(a.asiento) - Number(b.asiento));
+    return { cuenta, nombre, ejercicio, movimientos };
+  }
   // Qué clientes tienen la contabilidad conectada (base subida) y cuándo se actualizó, para avisos en otras pantallas
   function status() {
     return Object.fromEntries(records().filter(record => record.client).map(record => [record.client, { empresa: record.empresa || "", ejercicio: record.ejercicio || "", actualizado: record.actualizado || "" }]));
   }
-  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status };
+  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor };
 };

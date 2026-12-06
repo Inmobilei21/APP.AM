@@ -1367,6 +1367,12 @@ http.createServer((req, res) => {
     if (!requireUser(req, res)) return;
     return readJson(req).then(({ client, cuenta }) => { const record = amcomta.retryFicha(cleanText(client, 200), String(cuenta || "").replace(/\D/g, ""));return record ? json(res, 200, record) : json(res, 404, { error: "No encontrado." }); }).catch(() => json(res, 400, { error: "Petición no válida." }));
   }
+  if (requestPath === "/api/contabilidad/mayor" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200), cuenta = String(params.get("cuenta") || "").replace(/\D/g, "").slice(0, 14);
+    if (!client || !cuenta) return json(res, 400, { error: "Indica el cliente y la cuenta." });
+    return amcomta.mayor(client, cuenta).then(result => result ? json(res, 200, result) : json(res, 404, { error: "No hay base de AMCOMTA guardada de este cliente." })).catch(error => { console.error("Mayor:", error.message); json(res, 500, { error: "No se pudo leer el mayor de la base." }); });
+  }
   if (requestPath === "/api/contabilidad/estado" && req.method === "GET") {
     if (!requireUser(req, res)) return;
     try { return json(res, 200, amcomta.status()); } catch { return json(res, 200, {}); }
