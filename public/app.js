@@ -1304,7 +1304,8 @@ async function loadSharedTasks(){
   try{
     const remote=normalizeTaskOwners(await apiJson("/api/tasks")),local=normalizeTaskOwners(getTasks());
     const merged=new Map(remote.map(task=>[task.id,task]));
-    const unsaved=[];for(const task of local)if(!merged.has(task.id)){const record={...task,creatorId:task.creatorId||signedInUser.id};merged.set(task.id,record);unsaved.push(record)}
+    // Las tareas del cierre anual las gestiona el servidor: si allí ya no están (p. ej. el cliente es persona física), se quitan
+    const unsaved=[];for(const task of local)if(!merged.has(task.id)&&!["annualAutoReview","annualCorrection"].includes(task.sourceType)){const record={...task,creatorId:task.creatorId||signedInUser.id};merged.set(task.id,record);unsaved.push(record)}
     const tasks=[...merged.values()];localStorage.setItem(TASKS_STORAGE_KEY,JSON.stringify(tasks));
     await Promise.allSettled(unsaved.map(task=>apiJson(`/api/tasks/${encodeURIComponent(task.id)}`,{method:"PUT",body:JSON.stringify(task)})));
     updateTaskNavAlert();renderHomeActivityRail();if(document.querySelector(".task-board"))renderTaskBoard();

@@ -268,6 +268,7 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done) })).filter(group => group.items.length);
   const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
   const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
+  if (!clientIsLegalEntity(clientKey)) return purgeNonLegalAnnualTasks();
   const tasks = loadCollection(tasksFile), index = tasks.findIndex(task => task.id === taskId), existing = tasks[index];
   if (!pending && !existing) return;
   const meta = loadMetadata().clients.find(item => (item.id || item.name) === clientKey || item.name === clientKey);
@@ -283,6 +284,24 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   if (index >= 0) tasks[index] = task; else tasks.push(task);
   saveCollection(tasksFile, tasks);
 }
+
+// Cierres anuales solo para personas jurídicas: «Tipo de persona» del perfil del cliente; si falta, el NIF
+// (los de persona física empiezan por número o por X, Y, Z, K, L o M). Igual que en la tabla de la app.
+function clientIsLegalEntity(clientKey, clients = loadMetadata().clients) {
+  const meta = clients.find(item => (item.id || item.name) === clientKey || item.name === clientKey);
+  if (!meta) return true;
+  if (meta.personType === "juridica") return true;
+  if (meta.personType === "fisica") return false;
+  return /^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(String(meta.cif || "").toUpperCase().replace(/[^0-9A-Z]/g, ""));
+}
+const ANNUAL_TASK_TYPES = new Set(["annualAutoReview", "annualCorrection"]);
+// Quita las tareas del cierre anual (incidencias y correcciones) de los clientes que no son personas jurídicas
+function purgeNonLegalAnnualTasks() {
+  const clients = loadMetadata().clients, tasks = loadCollection(tasksFile);
+  const kept = tasks.filter(task => !ANNUAL_TASK_TYPES.has(task.sourceType) || clientIsLegalEntity(task.sourceClientId || task.client, clients));
+  if (kept.length !== tasks.length) saveCollection(tasksFile, kept);
+}
+try { purgeNonLegalAnnualTasks(); } catch {}
 
 // Tareas de incidencias creadas antes con todo el desglose: se dejan solo con el encabezado
 try {
@@ -1200,6 +1219,7 @@ http.createServer((req, res) => {
 
   if (requestPath === "/api/tasks" && req.method === "GET") {
     const user = requireUser(req, res);if (!user) return;
+    try { purgeNonLegalAnnualTasks(); } catch {} // si se ha cambiado el tipo de persona de un cliente
     const tasks = loadCollection(tasksFile);
     return json(res, 200, user.role === "admin" ? tasks : tasks.filter(task => task.assignedId === user.id));
   }
@@ -1215,6 +1235,8 @@ http.createServer((req, res) => {
       tasks.splice(index, 1);saveCollection(tasksFile, tasks);return json(res, 200, { deleted: true });
     }
     return readJson(req, 256 * 1024).then(task => {
+      // Una pantalla con datos antiguos no puede volver a crear la tarea del cierre de un cliente que no es persona jurídica
+      if (ANNUAL_TASK_TYPES.has(task.sourceType) && !clientIsLegalEntity(task.sourceClientId || task.client)) return json(res, 200, { ...task, id: taskId, discarded: true });
       const assigned = teamMember(task.assignedId || task.assigned);
       if (!assigned) return json(res, 400, { error: "Seleccione un encargado válido." });
       if (user.role !== "admin" && assigned.id !== user.id) return json(res, 403, { error: "No puede reasignar esta tarea." });
