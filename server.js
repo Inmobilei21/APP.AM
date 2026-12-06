@@ -1359,6 +1359,10 @@ http.createServer((req, res) => {
     if (!requireUser(req, res)) return;
     return readJson(req).then(({ client, cuenta }) => { const record = amcomta.retryFicha(cleanText(client, 200), String(cuenta || "").replace(/\D/g, ""));return record ? json(res, 200, record) : json(res, 404, { error: "No encontrado." }); }).catch(() => json(res, 400, { error: "Petición no válida." }));
   }
+  if (requestPath === "/api/contabilidad/estado" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    try { return json(res, 200, amcomta.status()); } catch { return json(res, 200, {}); }
+  }
   if (requestPath === "/api/contabilidad/base" && ["GET", "POST", "DELETE"].includes(req.method)) {
     const user = requireUser(req, res);if (!user) return;
     const params = new URL(req.url, "http://localhost").searchParams;

@@ -1976,6 +1976,7 @@ async function renderAnnualClosings(){
   try{
     const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&clientIsLegalEntity(client));
     if(!await loadAnnualClosings(year,true))throw new Error("Sin conexión con el servidor");
+    try{annualAccountingStatus=await apiJson("/api/contabilidad/estado")||{}}catch{annualAccountingStatus=null}
     await migrateLocalAnnualClosings(activeClients.map(client=>client.id||client.name),year);
     const clients=activeClients.sort((a,b)=>{
       const pendingDifference=annualPendingCorrections(annualClosingState(b.id||b.name))-annualPendingCorrections(annualClosingState(a.id||a.name));
@@ -1985,7 +1986,7 @@ async function renderAnnualClosings(){
     body.innerHTML=clients.length?clients.map(client=>{
       const state=annualClosingState(client.id||client.name);
       const pending=annualPendingCorrections(state);
-      return `<tr class="annual-client-row${state.started?"":" annual-not-started"}" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong><small>${escapeHtml(client.cif||"Sin CIF")}</small></td><td data-annual-start>${annualStartMarkup(state)}</td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${state.started?annualProgressMarkup(annualStageProgress(state,stage)):annualLockedMarkup()}${state.started&&stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
+      return `<tr class="annual-client-row${state.started?"":" annual-not-started"}" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><div class="annual-client-name"><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong>${annualAccountingAlert(client)}</div><small>${escapeHtml(client.cif||"Sin CIF")}</small></td><td data-annual-start>${annualStartMarkup(state)}</td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${state.started?annualProgressMarkup(annualStageProgress(state,stage)):annualLockedMarkup()}${state.started&&stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
     }).join(""):'<tr><td colspan="6" class="table-empty">No hay personas jurídicas registradas.</td></tr>';
     body.querySelectorAll("[data-annual-client]").forEach(row=>{
       const client=clients.find(item=>(item.id||item.name)===row.dataset.annualClient);
@@ -2000,6 +2001,27 @@ async function renderAnnualClosings(){
     document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="6" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
   }
 }
+// Aviso junto al nombre si la empresa no tiene la contabilidad conectada (sin base de AMCOMTA subida) o si hace más de
+// 30 días que no se actualiza. null = no se ha podido consultar (no se avisa para no dar una alarma falsa).
+let annualAccountingStatus=null;
+const ANNUAL_STALE_DAYS=30;
+function annualAccountingInfo(client){
+  if(!annualAccountingStatus)return null;
+  const record=annualAccountingStatus[client.id]||annualAccountingStatus[client.name];
+  if(!record)return{kind:"missing",title:"Sin contabilidad conectada",text:"Esta empresa no tiene la contabilidad conectada: no se ha subido su base de datos de AMCOMTA. Súbela en su ficha («Base de datos de contabilidad») para que la revisión automática del cierre pueda usarla."};
+  const days=record.actualizado?Math.floor((Date.now()-Date.parse(record.actualizado))/864e5):null;
+  if(days!=null&&days>ANNUAL_STALE_DAYS)return{kind:"stale",title:`Contabilidad sin actualizar desde hace ${days} días`,text:`La base de datos de AMCOMTA de esta empresa se actualizó por última vez el ${annualShortDate(record.actualizado)}${record.ejercicio?` (ejercicio ${record.ejercicio})`:""}. Vuelve a subirla para trabajar con los datos al día.`};
+  return null;
+}
+function annualAccountingAlert(client){
+  const info=annualAccountingInfo(client);if(!info)return"";
+  return `<button type="button" class="annual-accounting-alert ${info.kind}" data-accounting-alert="${escapeHtml(info.text)}" data-accounting-title="${escapeHtml(info.title)}" title="${escapeHtml(info.title)}" aria-label="${escapeHtml(info.title)}">!</button>`;
+}
+document.addEventListener("click",event=>{
+  const alertButton=event.target.closest?.("[data-accounting-alert]");if(!alertButton)return;
+  event.stopPropagation();
+  appConfirm({eyebrow:"CONTABILIDAD",title:alertButton.dataset.accountingTitle,message:alertButton.dataset.accountingAlert,alertOnly:true});
+},true);
 function annualLockedMarkup(){
   return `<div class="annual-locked" title="Pulsa «Iniciar cierre» para habilitar esta etapa"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Bloqueado</span></div>`;
 }

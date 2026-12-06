@@ -6895,3 +6895,11 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .unread-chat>footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;border-top:1px solid #edf0f5;background:#fafbfd}
 .unread-chat>footer small{color:var(--muted);font-size:11px;max-width:300px}
 @media(max-width:600px){.unread-chat>header,.unread-chat>footer{padding-left:16px;padding-right:16px}.unread-chat-list{padding:4px 16px 14px}.unread-chat>footer{flex-direction:column;align-items:stretch}.unread-chat-actions button{flex:1}}
+
+/* Cierres anuales: aviso de contabilidad no conectada o sin actualizar junto al nombre */
+.annual-client-name{display:flex;align-items:center;gap:7px;min-width:0}
+.annual-client-name strong{min-width:0}
+.annual-accounting-alert{width:20px;height:20px;flex:0 0 20px;border:0;border-radius:50%;display:grid;place-items:center;font:inherit;font-size:12px;font-weight:900;line-height:1;color:#fff;cursor:pointer;padding:0}
+.annual-accounting-alert.missing{background:#d92d20;box-shadow:0 3px 8px rgba(217,45,32,.3)}
+.annual-accounting-alert.stale{background:#f08a00;box-shadow:0 3px 8px rgba(240,138,0,.3)}
+.annual-accounting-alert:hover{transform:scale(1.1)}

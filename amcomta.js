@@ -391,5 +391,9 @@ module.exports = function ({ dataDirectory }) {
     const item = (record.fichasNuevas || []).find(f => f.cuenta === cuenta);if (item) { item.estado = "pendiente";item.mensaje = ""; }
     fs.writeFileSync(fileFor(client), JSON.stringify(record));return withNewAccounts(record);
   }
-  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha };
+  // Qué clientes tienen la contabilidad conectada (base subida) y cuándo se actualizó, para avisos en otras pantallas
+  function status() {
+    return Object.fromEntries(records().filter(record => record.client).map(record => [record.client, { empresa: record.empresa || "", ejercicio: record.ejercicio || "", actualizado: record.actualizado || "" }]));
+  }
+  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status };
 };
