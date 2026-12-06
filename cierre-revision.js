@@ -67,17 +67,21 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
         else info.push(`Pérdidas de ejercicios anteriores (121) compensadas: ${eur(compensado)}${compensado < open121 - 0.01 ? ` (quedan ${eur(r2(open121 - compensado))})` : " (queda a 0)"}.`);
       }
     }
-    // Reserva legal (art. 274 LSC): 10 % del beneficio hasta que la 112 llegue al 20 % del capital social (cuenta 100)
+    // Reserva legal (criterio del despacho): primero se compensan las pérdidas de ejercicios anteriores (121) y el 10 %
+    // se calcula sobre el beneficio que queda, hasta que la 112 llegue al 20 % del capital social (cuenta 100).
+    // Dotar de más no es problema; dotar de menos es un aviso.
     if (beneficio) {
       const capital = -(sum("100", "apertura") + sum("100", "movimientos")), reservaPrevia = -sum("112", "apertura"), dotada = -sum("112", "movimientos");
-      const objetivo = r2(capital * 0.2);
+      const objetivo = r2(capital * 0.2), compensar = open121 > 0.01 ? r2(Math.min(beneficio, open121)) : 0, baseReserva = r2(beneficio - compensar);
+      const calculo = compensar ? `10 % de ${eur(baseReserva)}, que es el beneficio de ${eur(beneficio)} menos ${eur(compensar)} de pérdidas compensadas` : `10 % del beneficio de ${eur(beneficio)}`;
       if (capital <= 0.01) incidents.push({ id: "sin-capital", text: "No se puede comprobar la reserva legal: no hay capital social en la cuenta 100", where: `Revisa la cuenta 100 en la contabilidad de ${ej}`, warning: true });
       else if (reservaPrevia >= objetivo - 0.01) info.push(`Reserva legal: la 112 (${eur(reservaPrevia)}) ya alcanzaba el 20 % del capital (${eur(objetivo)}); no hacía falta dotarla.`);
+      else if (baseReserva < 0.01) info.push(`Reserva legal: todo el beneficio de ${prev} se destina a compensar pérdidas de ejercicios anteriores; no hay que dotarla este año.`);
       else {
-        const necesaria = r2(Math.min(beneficio * 0.1, objetivo - reservaPrevia));
-        if (Math.abs(pendiente) >= 0.01 && dotada < 0.01) info.push(`Reserva legal: al aplicar el resultado hay que dotar ${eur(necesaria)} a la 112 (10 % del beneficio, hasta el 20 % del capital).`);
-        else if (dotada < necesaria - 0.01) incidents.push({ id: "reserva-legal", text: "Reserva legal dotada por debajo del mínimo obligatorio", where: `Cuenta 112 · a 01/01/${ej}: ${eur(reservaPrevia)} (${(reservaPrevia / capital * 100).toFixed(2).replace(".", ",")} % del capital de ${eur(capital)}) · obligatorio dotar ${eur(necesaria)} · dotado: ${eur(dotada)}` });
-        else info.push(`Reserva legal correcta: dotados ${eur(dotada)} (mínimo obligatorio ${eur(necesaria)}).`);
+        const necesaria = r2(Math.min(baseReserva * 0.1, objetivo - reservaPrevia));
+        if (Math.abs(pendiente) >= 0.01 && dotada < 0.01) info.push(`Reserva legal: al aplicar el resultado hay que dotar ${eur(necesaria)} a la 112 (${calculo}, hasta el 20 % del capital).`);
+        else if (dotada < necesaria - 0.01) incidents.push({ id: "reserva-legal", text: "Reserva legal dotada por debajo del mínimo", where: `Cuenta 112 · a 01/01/${ej}: ${eur(reservaPrevia)} (${(reservaPrevia / capital * 100).toFixed(2).replace(".", ",")} % del capital de ${eur(capital)}) · mínimo: ${eur(necesaria)} (${calculo}) · dotado: ${eur(dotada)}`, warning: true });
+        else info.push(`Reserva legal correcta: dotados ${eur(dotada)} (mínimo ${eur(necesaria)}: ${calculo}).`);
       }
     }
     // Acta de aprobación de las cuentas (aviso)
