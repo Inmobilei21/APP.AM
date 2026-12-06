@@ -1855,6 +1855,14 @@ const annualClosingStages=[
   {id:"review",label:"Revisión contable",tasks:[]},
   {id:"annual",label:"Cierre anual",tasks:annualClosingFiles.map(file=>file.label)}
 ];
+// Persona jurídica según «Tipo de persona» de su perfil de gestión. Si no está rellenado, se deduce del NIF:
+// los de persona física empiezan por número o por X, Y, Z, K, L o M; los de sociedades, por letra (A, B, E, G…).
+function clientIsLegalEntity(client){
+  if(client?.personType==="juridica")return true;
+  if(client?.personType==="fisica")return false;
+  const nif=String(client?.cif||"").toUpperCase().replace(/[^0-9A-Z]/g,"");
+  return /^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(nif);
+}
 function annualClosingKey(clientId,year=new Date().getFullYear()){return `app-am-annual-closing-${year}-${clientId}`}
 // Los cierres se guardan en el servidor (compartidos por todo el despacho). Aquí se guarda una copia por año para
 // leerla al instante; el navegador solo conserva una copia de respaldo por si no hay conexión.
@@ -1965,7 +1973,7 @@ async function renderAnnualClosings(){
   document.querySelectorAll("[data-annual-filter]").forEach(button=>button.addEventListener("click",event=>{event.stopPropagation();openAnnualFilterMenu(button)}));
   document.querySelector("#annualFiltersClear")?.addEventListener("click",()=>{annualTableFilters={};annualTableSort=null;reorderAnnualClosingRows();applyAnnualTableFilters()});
   try{
-    const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&(client.personType||"juridica")==="juridica");
+    const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&clientIsLegalEntity(client));
     if(!await loadAnnualClosings(year,true))throw new Error("Sin conexión con el servidor");
     await migrateLocalAnnualClosings(activeClients.map(client=>client.id||client.name),year);
     const clients=activeClients.sort((a,b)=>{
@@ -4676,7 +4684,53 @@ async function sendChatMessage(event){
   catch(reason){alert(reason.message)}finally{button.disabled=false}
 }
 
+// Aviso de mensajes sin leer: al entrar en la app (y al volver a ella tras un rato) sale en el centro de la pantalla
+// con los mensajes del chat interno que aún no se han leído, para asegurarnos de que se ven.
+let unreadChatBannerShown=false,unreadChatHiddenAt=0;
+async function showUnreadChatBanner(){
+  if(!signedInUser||document.querySelector(".unread-chat-shell"))return;
+  let groups=[];try{groups=await apiJson("/api/chat/unread")}catch{return}
+  if(!groups.length)return;
+  const total=groups.reduce((sum,group)=>sum+group.messages.length,0);
+  const when=value=>{const date=new Date(value),today=new Date();const sameDay=date.toDateString()===today.toDateString();return new Intl.DateTimeFormat("es-ES",sameDay?{hour:"2-digit",minute:"2-digit"}:{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(date)};
+  const shell=document.createElement("div");shell.className="unread-chat-shell";
+  const render=()=>{
+    const left=groups.reduce((sum,group)=>sum+group.messages.length,0);
+    shell.innerHTML=`<div class="unread-chat-backdrop" data-unread-later></div>
+      <section class="unread-chat" role="dialog" aria-modal="true" aria-labelledby="unreadChatTitle" tabindex="-1">
+        <header><span class="unread-chat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z"/></svg><b>${left>99?"99+":left}</b></span><div><p class="eyebrow">CHAT DEL DESPACHO</p><h2 id="unreadChatTitle">Tienes ${left} mensaje${left===1?"":"s"} sin leer</h2></div><button type="button" class="modal-close" data-unread-later aria-label="Ver más tarde">×</button></header>
+        <div class="unread-chat-list">${groups.map(group=>`<article class="unread-chat-group" data-sender="${escapeHtml(group.senderId)}">
+          <div class="unread-chat-from"><span class="chat-avatar">${escapeHtml(workerInitials(group.senderName))}</span><div><strong>${escapeHtml(group.senderName)}</strong><small>${group.messages.length} mensaje${group.messages.length===1?"":"s"} nuevo${group.messages.length===1?"":"s"}</small></div></div>
+          <div class="unread-chat-messages">${group.messages.map(message=>`<div class="unread-chat-message"><p>${message.attachment?`<span class="unread-chat-attach">${message.attachment.kind==="pdf"?"📄":"📷"}</span>`:""}${escapeHtml(message.text)}</p><time>${escapeHtml(when(message.createdAt))}</time></div>`).join("")}</div>
+          <div class="unread-chat-actions"><button type="button" class="secondary-button" data-unread-read="${escapeHtml(group.senderId)}">Marcar como leído</button><button type="button" class="primary blue-button" data-unread-reply="${escapeHtml(group.senderId)}">Responder</button></div>
+        </article>`).join("")}</div>
+        <footer><small>Si lo dejas para más tarde, el aviso volverá a salir la próxima vez que entres.</small><button type="button" class="secondary-button" data-unread-later>Ver más tarde</button></footer>
+      </section>`;
+  };
+  render();document.body.append(shell);document.documentElement.classList.add("unread-chat-lock");
+  shell.querySelector(".unread-chat").focus({preventScroll:true});
+  const close=()=>{shell.remove();document.documentElement.classList.remove("unread-chat-lock");document.removeEventListener("keydown",keys,true)};
+  const keys=event=>{if(event.key==="Escape"){event.stopPropagation();close()}};
+  document.addEventListener("keydown",keys,true);
+  const markRead=async senderId=>{try{await apiJson("/api/chat/read",{method:"POST",body:JSON.stringify({withUserId:senderId})})}catch{}groups=groups.filter(group=>group.senderId!==senderId);refreshChatData(false)};
+  shell.addEventListener("click",async event=>{
+    if(event.target.closest("[data-unread-later]"))return close();
+    const read=event.target.closest("[data-unread-read]");
+    if(read){read.disabled=true;await markRead(read.dataset.unreadRead);if(!groups.length)return close();render();return}
+    const reply=event.target.closest("[data-unread-reply]");
+    if(reply){
+      const name=groups.find(group=>group.senderId===reply.dataset.unreadReply)?.senderName;close();
+      if(!document.querySelector("#chatPanel")?.classList.contains("open"))toggleWorkerChat();
+      if(name)renderConversation(name); // al abrir la conversación se marca como leída
+    }
+  });
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){unreadChatHiddenAt=Date.now();return}
+  if(unreadChatHiddenAt&&Date.now()-unreadChatHiddenAt>60000)showUnreadChatBanner();
+});
 createWorkerChat();
+setInterval(()=>{if(signedInUser&&!unreadChatBannerShown){unreadChatBannerShown=true;showUnreadChatBanner()}},2500);
 setInterval(()=>{if(signedInUser)refreshChatData()},10000);
 setInterval(()=>{if(signedInUser)loadSharedTasks()},15000);
 setInterval(()=>{if(signedInUser)refreshBillingData()},15000);

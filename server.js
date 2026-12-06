@@ -1014,6 +1014,18 @@ http.createServer((req, res) => {
       if (changed) saveCollection(messagesFile, messages);return json(res, 200, { read: true });
     }).catch(() => json(res, 400, { error: "No se pudo marcar la conversación como leída." }));
   }
+  // Mensajes del chat interno sin leer, agrupados por remitente: la app los enseña en un aviso al entrar
+  if (requestPath === "/api/chat/unread" && req.method === "GET") {
+    const user = requireUser(req, res);if (!user) return;
+    const groups = new Map();
+    for (const message of loadCollection(messagesFile)) {
+      if (message.recipientId !== user.id || message.readAt || String(message.senderId).startsWith("client:")) continue;
+      const sender = teamMember(message.senderId);if (!sender) continue;
+      if (!groups.has(sender.id)) groups.set(sender.id, { senderId: sender.id, senderName: sender.name, messages: [] });
+      groups.get(sender.id).messages.push({ id: message.id, text: message.text, createdAt: message.createdAt, attachment: message.attachment ? { kind: message.attachment.kind, name: message.attachment.name } : null });
+    }
+    return json(res, 200, [...groups.values()].map(group => ({ ...group, messages: group.messages.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-20) })).sort((a, b) => String(b.messages.at(-1).createdAt).localeCompare(String(a.messages.at(-1).createdAt))));
+  }
   if (requestPath === "/api/chat/recent" && req.method === "GET") {
     const user = requireUser(req, res);if (!user) return;
     const latest = new Map();
