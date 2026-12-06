@@ -89,8 +89,8 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
       const files = await actaFiles(client);
       const acta = (files || []).find(f => { const n = norm(f); return n.includes(String(prev)) || (n.includes(String(ej)) && /aprob|junta|ordinaria|cuentas|resultado/.test(n)); });
       if (acta) info.push(`Acta vinculada: ACTAS/${acta}.`);
-      else incidents.push({ id: "acta", text: `No hay acta de aprobación de las cuentas de ${prev} vinculada`, where: files === null ? "El cliente no tiene carpeta ACTAS en el servidor" : `No se ha encontrado en la carpeta ACTAS del cliente un acta de ${prev} (o de ${ej} con la aprobación de cuentas)`, warning: true });
-    } catch { incidents.push({ id: "acta", text: "No se ha podido comprobar si está el acta de aprobación", where: "No se ha podido leer la carpeta ACTAS del servidor", warning: true }); }
+      else incidents.push({ id: "acta", confirm: true, text: `No hay acta de aprobación de las cuentas de ${prev} vinculada`, where: files === null ? "El cliente no tiene carpeta ACTAS en el servidor" : `No se ha encontrado en la carpeta ACTAS del cliente un acta de ${prev} (o de ${ej} con la aprobación de cuentas)`, warning: true });
+    } catch { incidents.push({ id: "acta", confirm: true, text: "No se ha podido comprobar si está el acta de aprobación", where: "No se ha podido leer la carpeta ACTAS del servidor", warning: true }); }
     return { incidents, info };
   }
 
