@@ -267,6 +267,7 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   const run = Array.isArray(state.autoReviews) ? state.autoReviews[state.autoReviews.length - 1] : null;
   const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done) })).filter(group => group.items.length);
   const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const amounts = text => String(text || "").replace(/\d{4,}(?=,\d{2}\s?€)/g, digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, "."));
   const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
   const tasks = loadCollection(tasksFile), index = tasks.findIndex(task => task.id === taskId), existing = tasks[index];
   if (!pending && !existing) return;
@@ -275,7 +276,7 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   const assigned = teamMember(meta?.manager) || teamMember(existing?.assignedId) || teamMember(user.id);
   if (!assigned) return;
   const description = pending
-    ? `Cierres anuales ${year} · ${clientName}\nIncidencias pendientes de la revisión automática: ${pending}\n\n` + groups.map(group => `${group.task}\n` + group.items.map(item => `  • ${cleanText(item.text, 200)}${item.where ? ` (${cleanText(item.where, 200)})` : ""}`).join("\n")).join("\n\n")
+    ? `Cierres anuales ${year} · ${clientName}\nIncidencias pendientes de la revisión automática: ${pending}\n\n` + groups.map(group => `${group.task}\n` + group.items.map(item => `  • ${amounts(cleanText(item.text, 200))}${item.where ? ` (${amounts(cleanText(item.where, 200))})` : ""}`).join("\n")).join("\n\n")
     : `Cierres anuales ${year} · ${clientName}\nTodas las incidencias de la revisión automática están corregidas.`;
   const status = !pending ? "done" : existing?.status === "progress" ? "progress" : "pending";
   if (existing && existing.description === description && existing.status === status && existing.assignedId === assigned.id) return;

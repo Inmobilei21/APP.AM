@@ -2002,6 +2002,8 @@ const ANNUAL_ICON_CHEVRON=`<svg viewBox="0 0 24 24" width="16" height="16" fill=
 function annualAutoReviewTasks(){return annualClosingStages.find(stage=>stage.id==="accounting").tasks}
 function annualOpenIncidents(result){return(result?.incidents||[]).filter(item=>!item.done).length}
 function annualRunOpenIncidents(run){return(run?.results||[]).reduce((sum,result)=>sum+annualOpenIncidents(result),0)}
+// Importes guardados como texto antes del formato 0.000,00 € (p. ej. «7029,28 €»): se muestran con punto de miles
+function annualAmounts(text){return String(text||"").replace(/\d{4,}(?=,\d{2}\s?€)/g,digits=>digits.replace(/\B(?=(\d{3})+(?!\d))/g,"."))}
 function annualDateTime(value){return new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(value))}
 
 // ---- Incidencias inventadas (solo para la simulación)
@@ -2060,7 +2062,7 @@ function annualAutoItemHtml(panel,task,index,mode,result,editable){
         // Una vez corregida queda bloqueada: para cambiarla hay que pulsar «Editar» y confirmar
         const box=editable&&!item.done?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}">`:editable?`<span class="annual-auto-fixed-box" title="Corregida · pulsa «Editar» para modificarla">${ANNUAL_ICON_CHECK}</span>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`;
         const edit=editable&&item.done&&!writing?`<button type="button" class="annual-auto-edit-btn" data-auto-comment-edit="${escapeHtml(key)}">Editar</button>`:"";
-        return `<li class="${item.done?"fixed":""}"><label>${box}<span><strong>${escapeHtml(item.text)}</strong><small>${escapeHtml(item.where||"")}</small></span></label><span class="annual-auto-incident-tags">${edit}${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?"<em>Corregida</em>":""}</span>${comment}</li>`;
+        return `<li class="${item.done?"fixed":""}"><label>${box}<span><strong>${escapeHtml(annualAmounts(item.text))}</strong><small>${escapeHtml(annualAmounts(item.where))}</small></span></label><span class="annual-auto-incident-tags">${edit}${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?"<em>Corregida</em>":""}</span>${comment}</li>`;
       }).join("")}</ul>
         ${editable?`<div class="annual-auto-detail-actions"><small>${pending?"Corrige en la contabilidad, marca las incidencias corregidas y vuelve a revisar este proceso.":"Todas marcadas como corregidas. Vuelve a revisar para confirmarlo."}</small><button type="button" data-auto-recheck="${index}">↻ Volver a revisar</button></div>`:""}</div>`;
   }
