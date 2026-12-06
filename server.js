@@ -267,7 +267,6 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   const run = Array.isArray(state.autoReviews) ? state.autoReviews[state.autoReviews.length - 1] : null;
   const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done) })).filter(group => group.items.length);
   const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const amounts = text => String(text || "").replace(/\d{4,}(?=,\d{2}\s?€)/g, digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, "."));
   const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
   const tasks = loadCollection(tasksFile), index = tasks.findIndex(task => task.id === taskId), existing = tasks[index];
   if (!pending && !existing) return;
@@ -275,9 +274,8 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   const clientName = meta?.name || clientKey;
   const assigned = teamMember(meta?.manager) || teamMember(existing?.assignedId) || teamMember(user.id);
   if (!assigned) return;
-  const description = pending
-    ? `Cierres anuales ${year} · ${clientName}\nIncidencias pendientes de la revisión automática: ${pending}\n\n` + groups.map(group => `${group.task}\n` + group.items.map(item => `  • ${amounts(cleanText(item.text, 200))}${item.where ? ` (${amounts(cleanText(item.where, 200))})` : ""}`).join("\n")).join("\n\n")
-    : `Cierres anuales ${year} · ${clientName}\nTodas las incidencias de la revisión automática están corregidas.`;
+  // Solo el encabezado: cierre anual y empresa (el detalle de las incidencias está en la revisión del cierre)
+  const description = `Cierres anuales ${year} · ${clientName}`;
   const status = !pending ? "done" : existing?.status === "progress" ? "progress" : "pending";
   if (existing && existing.description === description && existing.status === status && existing.assignedId === assigned.id) return;
   const now = new Date(), due = new Date(now.getTime() + 15 * 864e5).toISOString().slice(0, 10);
@@ -285,6 +283,13 @@ function syncAnnualReviewTask(year, clientKey, state, user) {
   if (index >= 0) tasks[index] = task; else tasks.push(task);
   saveCollection(tasksFile, tasks);
 }
+
+// Tareas de incidencias creadas antes con todo el desglose: se dejan solo con el encabezado
+try {
+  const tasks = loadCollection(tasksFile); let changed = false;
+  for (const task of tasks) if (task.sourceType === "annualAutoReview" && /\n/.test(task.description || "")) { task.description = String(task.description).split("\n")[0]; changed = true; }
+  if (changed) saveCollection(tasksFile, tasks);
+} catch {}
 
 function requireUser(req, res) {
   const user = currentUser(req);

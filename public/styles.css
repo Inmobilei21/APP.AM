@@ -6858,3 +6858,11 @@ body #homeNews .news-bulletin .news-card-body h4{display:-webkit-box!important;-
 @media(max-width:760px){body #homeNews .news-bulletin .news-card-body h4{-webkit-line-clamp:6!important}}
 body #homeNews .news-bulletin-tags b,body #homeNews .news-bulletin-tags i{color:#fff!important}
 body #homeNews .news-bulletin.important .news-bulletin-tags b{color:#0A1A3F!important}
+
+/* «Leer más tarde» en las novedades y enlace en la tarea */
+.news-card-side{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.news-read-later{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid #dfe4ed;border-radius:9px;background:#fff;color:var(--blue);font:inherit;font-size:11px;font-weight:800;cursor:pointer;white-space:nowrap}
+.news-read-later:hover{border-color:var(--blue)}
+.news-read-later.saved{background:#eef2ff;border-color:#c9d3f5}
+.task-link{display:inline-flex;align-items:center;gap:4px;margin:2px 0 8px;color:var(--blue);font-size:12px;font-weight:800;text-decoration:none}
+.task-link:hover{text-decoration:underline}

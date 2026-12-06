@@ -1356,15 +1356,32 @@ function homeBulletinMarkup(article){
   const organ=String(article.source||"").replace(/^(BOE|BOJA) · /,"");
   const mailto=`mailto:?subject=${encodeURIComponent(article.title)}&body=${encodeURIComponent(`${article.title}\n\n${article.link}`)}`;
   const kind=article.bulletin==="Jaén"?"jaen":article.bulletin==="BOJA"?"boja":"boe";
-  return `<article class="news-card news-bulletin ${kind}${article.important?" important":""}"><a class="news-bulletin-head" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><span class="news-bulletin-name">${escapeHtml(article.bulletin==="Jaén"?"JAÉN":article.bulletin)}</span><small>${escapeHtml(where)}</small><span class="news-bulletin-tags"><b>${escapeHtml(article.section||"")}</b><i>${escapeHtml(article.scope||"")}</i></span></a><div class="news-card-body"><div class="news-card-meta"><span title="${escapeHtml(organ)}">${escapeHtml(organ)}</span><time>${escapeHtml(date)}</time></div><h4 title="${escapeHtml(article.title)}">${escapeHtml(article.title)}</h4><p>${escapeHtml((article.topics||[article.topic]).join(" · "))}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">${article.bulletin==="Jaén"?"Leer noticia":`Leer en el ${escapeHtml(article.bulletin)}`} <span>↗</span></a><a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></div></div></article>`;
+  return `<article class="news-card news-bulletin ${kind}${article.important?" important":""}"><a class="news-bulletin-head" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><span class="news-bulletin-name">${escapeHtml(article.bulletin==="Jaén"?"JAÉN":article.bulletin)}</span><small>${escapeHtml(where)}</small><span class="news-bulletin-tags"><b>${escapeHtml(article.section||"")}</b><i>${escapeHtml(article.scope||"")}</i></span></a><div class="news-card-body"><div class="news-card-meta"><span title="${escapeHtml(organ)}">${escapeHtml(organ)}</span><time>${escapeHtml(date)}</time></div><h4 title="${escapeHtml(article.title)}">${escapeHtml(article.title)}</h4><p>${escapeHtml((article.topics||[article.topic]).join(" · "))}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">${article.bulletin==="Jaén"?"Leer noticia":`Leer en el ${escapeHtml(article.bulletin)}`} <span>↗</span></a><span class="news-card-side">${readLaterButton(article)}<a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></span></div></div></article>`;
 }
+// «Leer más tarde»: crea una tarea para quien la pulsa, con el enlace a la publicación
+function readLaterTask(link){return getTasks().find(task=>task.sourceType==="readLater"&&task.link===link&&task.status!=="done"&&(!signedInUser||task.assignedId===signedInUser.id))}
+function readLaterButton(article){
+  const saved=Boolean(readLaterTask(article.link));
+  return `<button type="button" class="news-read-later${saved?" saved":""}" data-read-later="${escapeHtml(article.link)}" title="${saved?"Ya está en tus tareas":"Añadir a mis tareas para leerla más tarde"}"><svg viewBox="0 0 24 24" width="13" height="13" fill="${saved?"currentColor":"none"}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>${saved?"En tareas":"Leer más tarde"}</button>`;
+}
+document.addEventListener("click",event=>{
+  const button=event.target.closest?.("[data-read-later]");if(!button)return;
+  event.preventDefault();
+  const link=button.dataset.readLater,article=homeNewsArticles.find(item=>item.link===link);if(!article)return;
+  if(readLaterTask(link)){appConfirm({title:"Ya está en tus tareas",message:"Esta publicación ya la tienes pendiente de leer en Tareas.",alertOnly:true});return}
+  const today=new Date(),due=new Date(today.getTime()+7*864e5).toISOString().slice(0,10);
+  const owner=signedInUser||{};
+  const task={id:`read-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}`,client:article.bulletin==="Jaén"?article.source:article.bulletin?`${article.bulletin} · ${article.scope||""}`.replace(/ · $/,""):(article.source||"Publicación"),assigned:owner.name||"",assignedId:owner.id||"",creatorId:owner.id||"",concept:"Otro",customConcept:"Leer más tarde",description:article.title,link,startDate:today.toISOString(),finalDate:due,status:"pending",sourceType:"readLater"};
+  saveTasks([...getTasks(),task]);
+  button.outerHTML=readLaterButton(article);
+});
 function homeNewsMarkup(article){
   if(article.bulletin)return homeBulletinMarkup(article);
   const date=article.date?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"short"}).format(new Date(article.date)):"Hoy";
   const isGooglePlaceholder=/(?:news\.google|googleusercontent|gstatic|google\.com)/i.test(article.image||"");
   const image=!isGooglePlaceholder&&article.image?article.image:homeNewsFallbackImages[article.topic]||homeNewsFallbackImages["Normativa fiscal"];
   const mailto=`mailto:?subject=${encodeURIComponent(article.title)}&body=${encodeURIComponent(`${article.title}\n\n${article.link}`)}`;
-  return `<article class="news-card"><a class="news-card-image" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(image)}" alt="" loading="lazy"></a><div class="news-card-body"><div class="news-card-meta"><span>${escapeHtml(article.source||"Actualidad")}</span><time>${escapeHtml(date)}</time></div><h4>${escapeHtml(article.title)}</h4><p>${escapeHtml(article.topic||"Fiscal y contable")}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">Leer noticia <span>↗</span></a><a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></div></div></article>`;
+  return `<article class="news-card"><a class="news-card-image" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(image)}" alt="" loading="lazy"></a><div class="news-card-body"><div class="news-card-meta"><span>${escapeHtml(article.source||"Actualidad")}</span><time>${escapeHtml(date)}</time></div><h4>${escapeHtml(article.title)}</h4><p>${escapeHtml(article.topic||"Fiscal y contable")}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">Leer noticia <span>↗</span></a><span class="news-card-side">${readLaterButton(article)}<a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></span></div></div></article>`;
 }
 function bindNewsCarousel(){
   const track=document.querySelector("#homeNews");if(!track)return;
@@ -1520,6 +1537,7 @@ function taskCardMarkup(task){
     <h4>${escapeHtml(task.client||"Sin cliente")}</h4>
     <div class="task-deadline"><span>Plazo: ${taskDateLabel(task.finalDate)}</span><strong class="${countdown.className}">${countdown.label}</strong></div>
     ${task.description?`<p>${escapeHtml(task.description)}</p>`:""}
+    ${task.link&&/^https?:\/\//i.test(task.link)?`<a class="task-link" href="${escapeHtml(task.link)}" target="_blank" rel="noopener noreferrer">Abrir publicación ↗</a>`:""}
     ${progress.total?`<section class="task-checklist"><div class="task-progress-head"><strong>Proceso</strong><span>${progress.done}/${progress.total} · ${progress.percent}%</span></div><div class="task-progress-track"><i style="width:${progress.percent}%"></i></div><div class="task-step-list">${progress.steps.map((step,index)=>`<label><input type="checkbox" data-task-step="${escapeHtml(task.id)}" data-step-index="${index}" ${step.done?"checked":""}><span>${escapeHtml(step.text)}</span></label>`).join("")}</div></section>`:""}
     <div class="task-assignee"><span>${escapeHtml(workerInitials(task.assigned||"—"))}</span><small>${escapeHtml(task.assigned||"Sin encargado")}</small></div>
     <label class="task-mobile-state">Estado<select data-task-state="${escapeHtml(task.id)}">${taskStatuses.map(status=>`<option value="${status.id}" ${status.id===task.status?"selected":""}>${status.label}</option>`).join("")}</select></label>
