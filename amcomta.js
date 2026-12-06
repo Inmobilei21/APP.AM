@@ -273,12 +273,55 @@ module.exports = function ({ dataDirectory }) {
       ivaRecibidas.push([entry.fecha, supplier.doc || supplier.concepto, record.nombre || accountNames.get(supplier.code) || supplier.code, record.nif || "", base, 0, 0, costs.every(line => line.code.startsWith("2")) ? 1 : 0, 0, "", 2]);
     }
     ivaRecibidas.sort((a, b) => a[0].localeCompare(b[0]));
-    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas };
+    // Cierre anual: cuentas de patrimonio (capital, reservas, resultados, dividendos) con su saldo de apertura a 01/01,
+    // lo movido en el ejercicio (sin apertura, regularización ni cierre) y los asientos que tocan la 129 (aplicación del
+    // resultado del ejercicio anterior). Importes con signo: positivo = saldo deudor, negativo = saldo acreedor.
+    // También bancos (57) y proveedores, acreedores y clientes (40 a 43) para la conciliación y los saldos pendientes
+    // y subvenciones (13), préstamos (17), inmovilizado (20, 21) y amortización acumulada (28) para los asientos de cierre
+    const EQUITY = /^(10|11|12|13|17|20|21|28|526|557|57|40|41|42|43)/;
+    // Asientos de diciembre con estas cuentas: periodificación de préstamos (17 → 52), amortización (68 / 28) e
+    // imputación de subvenciones (130-132 → 746)
+    const CLOSING = /^(17|52|68|28|13[0-2]|746|479)/;
+    const equityEntries = new Map();
+    for (const row of rows("Movimientos", ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"])) {
+      const code = text(row.Cuenta), fecha = isoDay(row.Fecha);if (!fecha) continue;
+      // Solo el ejercicio de la base: puede llevar movimientos de otros años, que no cuentan para los saldos
+      if (pygYear && fecha.slice(0, 4) !== pygYear) continue;
+      const key = `${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`;
+      let entry = equityEntries.get(key);
+      if (!entry) { entry = { fecha, asiento: text(row.Asiento), concepto: "", pyg: false, lines: [] };equityEntries.set(key, entry); }
+      const concepto = text(row["Ampliación"]);if (concepto && !entry.concepto) entry.concepto = concepto;
+      if (/APERTURA/i.test(concepto)) entry.apertura = true;
+      if (/CIERRE/i.test(concepto)) entry.cierre = true;
+      if (/REGULARIZ/i.test(concepto)) entry.regularizacion = true;
+      if (/^[67]/.test(code)) entry.pyg = true;
+      if (code.length !== digits) continue;
+      const signed = () => { const amount = money(row, "Importe Euro", "Importe"), debit = isTrue(row.Debe) || row.Debe === true;return Math.round((debit ? amount : -amount) * 100) / 100; };
+      if (EQUITY.test(code)) entry.lines.push({ cuenta: code, importe: signed() });
+      if (CLOSING.test(code) && fecha.slice(5, 7) === "12") (entry.closing ||= []).push({ cuenta: code, importe: signed() });
+    }
+    const diciembre = [];
+    for (const entry of equityEntries.values()) {
+      if (!entry.closing?.length || entry.asiento === "0" || entry.apertura || entry.cierre || entry.regularizacion || (entry.pyg && entry.lines.some(line => line.cuenta.startsWith("129")))) continue;
+      diciembre.push({ fecha: entry.fecha, asiento: entry.asiento, concepto: entry.concepto, lineas: entry.closing });
+    }
+    const equity = new Map(), aplicacion = [];
+    for (const entry of equityEntries.values()) {
+      if (!entry.lines.length) continue;
+      const tipo = entry.asiento === "0" || entry.apertura ? "apertura" : entry.cierre ? "cierre" : entry.regularizacion || (entry.pyg && entry.lines.some(line => line.cuenta.startsWith("129"))) ? "regularizacion" : "movimientos";
+      for (const line of entry.lines) {
+        const account = equity.get(line.cuenta) || { cuenta: line.cuenta, nombre: accountNames.get(line.cuenta) || "", apertura: 0, movimientos: 0, regularizacion: 0, cierre: 0 };
+        account[tipo] = Math.round((account[tipo] + line.importe) * 100) / 100;equity.set(line.cuenta, account);
+      }
+      if (tipo === "movimientos" && entry.lines.some(line => line.cuenta.startsWith("129"))) aplicacion.push({ fecha: entry.fecha, asiento: entry.asiento, concepto: entry.concepto, lineas: entry.lines.map(line => ({ ...line, nombre: accountNames.get(line.cuenta) || "" })) });
+    }
+    const patrimonio = { cuentas: [...equity.values()].sort((a, b) => a.cuenta.localeCompare(b.cuenta)), aplicacion: aplicacion.sort((a, b) => a.fecha.localeCompare(b.fecha)), diciembre: diciembre.sort((a, b) => a.fecha.localeCompare(b.fecha)) };
+    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio };
   }
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 10;
+  const VERSION = 14;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")
@@ -391,5 +434,26 @@ module.exports = function ({ dataDirectory }) {
     const item = (record.fichasNuevas || []).find(f => f.cuenta === cuenta);if (item) { item.estado = "pendiente";item.mensaje = ""; }
     fs.writeFileSync(fileFor(client), JSON.stringify(record));return withNewAccounts(record);
   }
-  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha };
+  // Mayor de una cuenta leído directamente de la base guardada (para comprobar los saldos de la revisión del cierre).
+  // Devuelve todos los movimientos de la cuenta, marcando los que no son del ejercicio de la base.
+  async function mayor(client, cuenta) {
+    const file = mdbFor(client);if (!fs.existsSync(file)) return null;
+    const { default: MDBReader } = await import("mdb-reader");
+    const db = new MDBReader(fs.readFileSync(file)), names = new Set(db.getTableNames());
+    const general = names.has("General") ? db.getTable("General").getData()[0] || {} : {};
+    const inicio = general["Fecha Inicio"] instanceof Date ? general["Fecha Inicio"] : null, ejercicio = inicio ? String(inicio.getUTCFullYear()) : "";
+    const iso = value => value instanceof Date ? value.toISOString().slice(0, 10) : "";
+    const nombre = names.has("Cuentas") ? text(db.getTable("Cuentas").getData({ columns: ["Código", "Nombre"] }).find(row => text(row["Código"]) === cuenta)?.Nombre) : "";
+    const movimientos = (names.has("Movimientos") ? db.getTable("Movimientos").getData({ columns: ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"] }) : [])
+      .filter(row => text(row.Cuenta) === cuenta)
+      .map(row => { const amount = Math.round((Number(row["Importe Euro"] ?? row.Importe) || 0) * 100) / 100, debit = isTrue(row.Debe) || row.Debe === true, fecha = iso(row.Fecha), concepto = text(row["Ampliación"]);
+        return { fecha, asiento: text(row.Asiento), contabilidad: text(row.Contabilidad), concepto, debe: debit ? amount : 0, haber: debit ? 0 : amount, fuera: Boolean(ejercicio && fecha.slice(0, 4) !== ejercicio), especial: text(row.Asiento) === "0" || /APERTURA|CIERRE|REGULARIZ/i.test(concepto) ? (/CIERRE/i.test(concepto) ? "cierre" : /REGULARIZ/i.test(concepto) ? "regularizacion" : "apertura") : "" }; })
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || Number(a.asiento) - Number(b.asiento));
+    return { cuenta, nombre, ejercicio, movimientos };
+  }
+  // Qué clientes tienen la contabilidad conectada (base subida) y cuándo se actualizó, para avisos en otras pantallas
+  function status() {
+    return Object.fromEntries(records().filter(record => record.client).map(record => [record.client, { empresa: record.empresa || "", ejercicio: record.ejercicio || "", actualizado: record.actualizado || "" }]));
+  }
+  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor };
 };

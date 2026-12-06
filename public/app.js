@@ -1304,7 +1304,8 @@ async function loadSharedTasks(){
   try{
     const remote=normalizeTaskOwners(await apiJson("/api/tasks")),local=normalizeTaskOwners(getTasks());
     const merged=new Map(remote.map(task=>[task.id,task]));
-    const unsaved=[];for(const task of local)if(!merged.has(task.id)){const record={...task,creatorId:task.creatorId||signedInUser.id};merged.set(task.id,record);unsaved.push(record)}
+    // Las tareas del cierre anual las gestiona el servidor: si allí ya no están (p. ej. el cliente es persona física), se quitan
+    const unsaved=[];for(const task of local)if(!merged.has(task.id)&&!["annualAutoReview","annualCorrection"].includes(task.sourceType)){const record={...task,creatorId:task.creatorId||signedInUser.id};merged.set(task.id,record);unsaved.push(record)}
     const tasks=[...merged.values()];localStorage.setItem(TASKS_STORAGE_KEY,JSON.stringify(tasks));
     await Promise.allSettled(unsaved.map(task=>apiJson(`/api/tasks/${encodeURIComponent(task.id)}`,{method:"PUT",body:JSON.stringify(task)})));
     updateTaskNavAlert();renderHomeActivityRail();if(document.querySelector(".task-board"))renderTaskBoard();
@@ -1349,12 +1350,39 @@ async function homeContactCount(){
 let homeNewsArticles=[];
 let activeHomeNewsTopic="Todas";
 const homeNewsFallbackImages={AEAT:"https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=900&q=75",IVA:"https://images.unsplash.com/photo-1554224154-26032ffc0d07?auto=format&fit=crop&w=900&q=75",IRPF:"https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=900&q=75","Contabilidad e ICAC":"https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=900&q=75","Normativa fiscal":"https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=900&q=75"};
+// Novedades de boletines oficiales: en lugar de foto, una cabecera con el boletín, el ámbito y el tipo de disposición
+function homeBulletinMarkup(article){
+  const date=article.date?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"short",year:"numeric"}).format(new Date(`${article.date}T12:00:00`)):"";
+  const where=article.bulletin==="Jaén"?article.source:article.bulletin==="BOE"?"Boletín Oficial del Estado":"Boletín Oficial de la Junta de Andalucía";
+  const organ=String(article.source||"").replace(/^(BOE|BOJA) · /,"");
+  const mailto=`mailto:?subject=${encodeURIComponent(article.title)}&body=${encodeURIComponent(`${article.title}\n\n${article.link}`)}`;
+  const kind=article.bulletin==="Jaén"?"jaen":article.bulletin==="BOJA"?"boja":"boe";
+  return `<article class="news-card news-bulletin ${kind}${article.important?" important":""}"><a class="news-bulletin-head" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><span class="news-bulletin-name">${escapeHtml(article.bulletin==="Jaén"?"JAÉN":article.bulletin)}</span><small>${escapeHtml(where)}</small><span class="news-bulletin-tags"><b>${escapeHtml(article.section||"")}</b><i>${escapeHtml(article.scope||"")}</i></span></a><div class="news-card-body"><div class="news-card-meta"><span title="${escapeHtml(organ)}">${escapeHtml(organ)}</span><time>${escapeHtml(date)}</time></div><h4 title="${escapeHtml(article.title)}">${escapeHtml(article.title)}</h4><p>${escapeHtml((article.topics||[article.topic]).join(" · "))}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">${article.bulletin==="Jaén"?"Leer noticia":`Leer en el ${escapeHtml(article.bulletin)}`} <span>↗</span></a><span class="news-card-side">${readLaterButton(article)}<a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></span></div></div></article>`;
+}
+// «Leer más tarde»: crea una tarea para quien la pulsa, con el enlace a la publicación
+function readLaterTask(link){return getTasks().find(task=>task.sourceType==="readLater"&&task.link===link&&task.status!=="done"&&(!signedInUser||task.assignedId===signedInUser.id))}
+function readLaterButton(article){
+  const saved=Boolean(readLaterTask(article.link));
+  return `<button type="button" class="news-read-later${saved?" saved":""}" data-read-later="${escapeHtml(article.link)}" title="${saved?"Ya está en tus tareas":"Añadir a mis tareas para leerla más tarde"}"><svg viewBox="0 0 24 24" width="13" height="13" fill="${saved?"currentColor":"none"}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>${saved?"En tareas":"Leer más tarde"}</button>`;
+}
+document.addEventListener("click",event=>{
+  const button=event.target.closest?.("[data-read-later]");if(!button)return;
+  event.preventDefault();
+  const link=button.dataset.readLater,article=homeNewsArticles.find(item=>item.link===link);if(!article)return;
+  if(readLaterTask(link)){appConfirm({title:"Ya está en tus tareas",message:"Esta publicación ya la tienes pendiente de leer en Tareas.",alertOnly:true});return}
+  const today=new Date(),due=new Date(today.getTime()+7*864e5).toISOString().slice(0,10);
+  const owner=signedInUser||{};
+  const task={id:`read-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}`,client:article.bulletin==="Jaén"?article.source:article.bulletin?`${article.bulletin} · ${article.scope||""}`.replace(/ · $/,""):(article.source||"Publicación"),assigned:owner.name||"",assignedId:owner.id||"",creatorId:owner.id||"",concept:"Otro",customConcept:"Leer más tarde",description:article.title,link,startDate:today.toISOString(),finalDate:due,status:"pending",sourceType:"readLater"};
+  saveTasks([...getTasks(),task]);
+  button.outerHTML=readLaterButton(article);
+});
 function homeNewsMarkup(article){
+  if(article.bulletin)return homeBulletinMarkup(article);
   const date=article.date?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"short"}).format(new Date(article.date)):"Hoy";
   const isGooglePlaceholder=/(?:news\.google|googleusercontent|gstatic|google\.com)/i.test(article.image||"");
   const image=!isGooglePlaceholder&&article.image?article.image:homeNewsFallbackImages[article.topic]||homeNewsFallbackImages["Normativa fiscal"];
   const mailto=`mailto:?subject=${encodeURIComponent(article.title)}&body=${encodeURIComponent(`${article.title}\n\n${article.link}`)}`;
-  return `<article class="news-card"><a class="news-card-image" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(image)}" alt="" loading="lazy"></a><div class="news-card-body"><div class="news-card-meta"><span>${escapeHtml(article.source||"Actualidad")}</span><time>${escapeHtml(date)}</time></div><h4>${escapeHtml(article.title)}</h4><p>${escapeHtml(article.topic||"Fiscal y contable")}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">Leer noticia <span>↗</span></a><a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></div></div></article>`;
+  return `<article class="news-card"><a class="news-card-image" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(image)}" alt="" loading="lazy"></a><div class="news-card-body"><div class="news-card-meta"><span>${escapeHtml(article.source||"Actualidad")}</span><time>${escapeHtml(date)}</time></div><h4>${escapeHtml(article.title)}</h4><p>${escapeHtml(article.topic||"Fiscal y contable")}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">Leer noticia <span>↗</span></a><span class="news-card-side">${readLaterButton(article)}<a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></span></div></div></article>`;
 }
 function bindNewsCarousel(){
   const track=document.querySelector("#homeNews");if(!track)return;
@@ -1369,8 +1397,8 @@ function bindNewsCarousel(){
 }
 function renderFilteredHomeNews(){
   const container=document.querySelector("#homeNews");if(!container)return;
-  const articles=activeHomeNewsTopic==="Todas"?homeNewsArticles:homeNewsArticles.filter(article=>article.topic===activeHomeNewsTopic);
-  container.scrollLeft=0;container.innerHTML=articles.length?articles.map(homeNewsMarkup).join(""):'<div class="news-empty"><strong>No hay noticias en esta categoría</strong><p>No hay cambios normativos recientes para este filtro.</p></div>';
+  const articles=activeHomeNewsTopic==="Todas"?homeNewsArticles:homeNewsArticles.filter(article=>(article.filters||[article.topic]).includes(activeHomeNewsTopic));
+  container.scrollLeft=0;container.innerHTML=articles.length?articles.map(homeNewsMarkup).join(""):'<div class="news-empty"><strong>No hay novedades en este apartado</strong><p>No se ha publicado nada de esta materia en los últimos dos meses.</p></div>';
 }
 async function loadHomeNews(force=false){
   const container=document.querySelector("#homeNews"),button=document.querySelector("#refreshHomeNews");if(!container)return;
@@ -1510,6 +1538,7 @@ function taskCardMarkup(task){
     <h4>${escapeHtml(task.client||"Sin cliente")}</h4>
     <div class="task-deadline"><span>Plazo: ${taskDateLabel(task.finalDate)}</span><strong class="${countdown.className}">${countdown.label}</strong></div>
     ${task.description?`<p>${escapeHtml(task.description)}</p>`:""}
+    ${task.link&&/^https?:\/\//i.test(task.link)?`<a class="task-link" href="${escapeHtml(task.link)}" target="_blank" rel="noopener noreferrer">Abrir publicación ↗</a>`:""}
     ${progress.total?`<section class="task-checklist"><div class="task-progress-head"><strong>Proceso</strong><span>${progress.done}/${progress.total} · ${progress.percent}%</span></div><div class="task-progress-track"><i style="width:${progress.percent}%"></i></div><div class="task-step-list">${progress.steps.map((step,index)=>`<label><input type="checkbox" data-task-step="${escapeHtml(task.id)}" data-step-index="${index}" ${step.done?"checked":""}><span>${escapeHtml(step.text)}</span></label>`).join("")}</div></section>`:""}
     <div class="task-assignee"><span>${escapeHtml(workerInitials(task.assigned||"—"))}</span><small>${escapeHtml(task.assigned||"Sin encargado")}</small></div>
     <label class="task-mobile-state">Estado<select data-task-state="${escapeHtml(task.id)}">${taskStatuses.map(status=>`<option value="${status.id}" ${status.id===task.status?"selected":""}>${status.label}</option>`).join("")}</select></label>
@@ -1556,9 +1585,11 @@ function changeTaskStatus(id,status){
   if(!task||!taskStatuses.some(item=>item.id===status))return;
   task.status=status;saveTasks(tasks);syncTaskToAnnualCorrection(task);renderTaskBoard();
 }
-function syncTaskToAnnualCorrection(task){
+async function syncTaskToAnnualCorrection(task){
   if(task.sourceType!=="annualCorrection"||!task.sourceClientId||!task.sourceCorrectionId)return;
-  const year=Number(task.sourceYear)||new Date().getFullYear(),state=annualClosingState(task.sourceClientId,year);
+  const year=Number(task.sourceYear)||new Date().getFullYear();
+  if(!await loadAnnualClosings(year,true))return;
+  const state=annualClosingState(task.sourceClientId,year);
   const correction=state.reviewCorrections.find(item=>String(item.id)===String(task.sourceCorrectionId));if(!correction)return;
   correction.done=task.status==="done";correction.assigned=task.assigned||"";correction.dueDate=task.finalDate||"";
   saveAnnualClosingState(task.sourceClientId,state,year);
@@ -1825,22 +1856,83 @@ const annualClosingStages=[
   {id:"review",label:"Revisión contable",tasks:[]},
   {id:"annual",label:"Cierre anual",tasks:annualClosingFiles.map(file=>file.label)}
 ];
+// Persona jurídica según «Tipo de persona» de su perfil de gestión. Si no está rellenado, se deduce del NIF:
+// los de persona física empiezan por número o por X, Y, Z, K, L o M; los de sociedades, por letra (A, B, E, G…).
+function clientIsLegalEntity(client){
+  if(client?.personType==="juridica")return true;
+  if(client?.personType==="fisica")return false;
+  const nif=String(client?.cif||"").toUpperCase().replace(/[^0-9A-Z]/g,"");
+  return /^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(nif);
+}
 function annualClosingKey(clientId,year=new Date().getFullYear()){return `app-am-annual-closing-${year}-${clientId}`}
+// Los cierres se guardan en el servidor (compartidos por todo el despacho). Aquí se guarda una copia por año para
+// leerla al instante; el navegador solo conserva una copia de respaldo por si no hay conexión.
+const annualClosingServer={};
+async function loadAnnualClosings(year=new Date().getFullYear(),force=false){
+  if(annualClosingServer[year]&&!force)return annualClosingServer[year];
+  try{annualClosingServer[year]=await apiJson(`/api/cierres?year=${year}`)||{}}catch{}
+  return annualClosingServer[year]||null;
+}
+function annualClosingStored(clientId,year){
+  const remote=annualClosingServer[year];
+  if(remote)return remote[clientId]||{};
+  return JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"{}");
+}
+async function migrateLocalAnnualClosings(clientIds,year=new Date().getFullYear()){
+  const remote=annualClosingServer[year];if(!remote)return;
+  const uploads=[];
+  clientIds.forEach(clientId=>{
+    if(remote[clientId])return;
+    let local=null;try{local=JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"null")}catch{}
+    if(!local||typeof local!=="object")return;
+    remote[clientId]=local;
+    uploads.push(apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(local)}));
+  });
+  await Promise.allSettled(uploads);
+}
 function annualClosingState(clientId,year=new Date().getFullYear()){
   try{
-    const stored=JSON.parse(localStorage.getItem(annualClosingKey(clientId,year))||"{}");
+    const stored=annualClosingStored(clientId,year);
     const state={};
     annualClosingStages.forEach(stage=>state[stage.id]=stage.tasks.map((_,index)=>stage.id==="annual"&&stored.annualFilesVersion!==1?false:Boolean(stored[stage.id]?.[index])));
     state.reviewCorrections=Array.isArray(stored.reviewCorrections)?stored.reviewCorrections.map(item=>({id:item.id||Date.now()+Math.random(),title:String(item.title||""),comment:String(item.comment||""),assigned:String(item.assigned||""),dueDate:String(item.dueDate||""),taskId:String(item.taskId||""),done:Boolean(item.done)})):[];
     state.reviewNoCorrections=Boolean(stored.reviewNoCorrections);
+    const anyProgress=annualClosingStages.some(stage=>state[stage.id].some(Boolean))||state.reviewCorrections.length>0||state.reviewNoCorrections||Boolean(stored.presented);
+    state.started=Boolean(stored.started)||anyProgress;state.startedDate=String(stored.startedDate||"");
+    state.autoReviews=Array.isArray(stored.autoReviews)?stored.autoReviews.filter(run=>run&&Array.isArray(run.results)):[];
+    if(!state.autoReviews.length&&Array.isArray(stored.autoReview?.results)){
+      // Revisión guardada con el formato anterior (solo el número de incidencias): se pasa al historial
+      const random=annualSeededRandom(Date.parse(stored.autoReview.date)||1);
+      state.autoReviews=[{id:`r${(Date.parse(stored.autoReview.date)||0).toString(36)}`,date:stored.autoReview.date,simulated:true,results:stored.autoReview.results.map((result,index)=>({task:result.task,incidents:Array.isArray(result.incidents)?result.incidents:annualInventIncidents(index,Number(result.incidents)||0,random,year)}))}];
+    }
     state.presented=Boolean(stored.presented);state.presentedDate=String(stored.presentedDate||"");state.formulationDate=String(stored.formulationDate||"");state.certificationSigned=Boolean(stored.certificationSigned);state.annualFilesVersion=stored.annualFilesVersion===1?1:0;
     return state;
   }catch{
     const state=Object.fromEntries(annualClosingStages.map(stage=>[stage.id,stage.tasks.map(()=>false)]));
-    state.reviewCorrections=[];state.reviewNoCorrections=false;state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
+    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.autoReviews=[];state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
   }
 }
-function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}
+function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){
+  try{localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}catch{}
+  if(annualClosingServer[year])annualClosingServer[year][clientId]=JSON.parse(JSON.stringify(state));
+  apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(state)}).then(()=>{if(state.autoReviews?.length&&typeof loadSharedTasks==="function")loadSharedTasks()}).catch(()=>{
+    appConfirm({title:"No se pudo guardar el cierre",message:"El cambio no ha llegado al servidor y tus compañeros no lo verán. Revisa la conexión y vuelve a hacerlo.",alertOnly:true});
+  });
+}
+// Otro compañero ha cambiado un cierre: se recarga y se actualiza la pantalla abierta
+window.addEventListener("app-am-changes",async event=>{
+  if(!event.detail?.areas?.includes("cierres"))return;
+  const year=new Date().getFullYear();
+  if(!annualClosingServer[year]&&!document.querySelector("#annualClosingRows"))return;
+  await loadAnnualClosings(year,true);
+  if(typeof loadSharedTasks==="function")loadSharedTasks(); // la tarea de incidencias del encargado
+  document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>updateAnnualClosingTableRow(row.dataset.annualClient,annualClosingState(row.dataset.annualClient,year)));
+  const modal=document.querySelector("#annualClosingModal.open");
+  if(modal&&!modal.contains(document.activeElement?.closest?.("input[type=text],textarea,select"))&&!document.querySelector("#reviewCorrectionForm:not([hidden])")){
+    const active=document.querySelector("[data-annual-stage].active")?.dataset.annualStage;
+    if(annualClosingState(modal.dataset.clientId,year).started)renderAnnualClosingStage(active||"accounting");
+  }
+});
 function annualPendingCorrections(state){return(state.reviewCorrections||[]).filter(item=>!item.done).length}
 function annualStageProgress(state,stage){
   if(stage.id==="review"){
@@ -1871,17 +1963,22 @@ async function renderAnnualClosings(){
         </div>
       </div>
       <div class="annual-closing-search"><div><strong>Buscar empresa</strong><small>Filtra por nombre del cliente o CIF.</small></div><label><span>⌕</span><input id="annualClosingSearch" type="search" autocomplete="off" placeholder="Buscar empresa o CIF…"></label></div>
-      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr><th>Cliente</th>${annualClosingStages.map(stage=>`<th>${stage.label}</th>`).join("")}<th>Presentado</th></tr></thead><tbody id="annualClosingRows"><tr><td colspan="5" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
+      <div class="annual-filters-bar" id="annualFiltersBar" hidden>${ANNUAL_ICON_FUNNEL}<span></span><button type="button" id="annualFiltersClear">Quitar todos los filtros</button></div>
+      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr>${annualFilterColumns().map(column=>`<th${column.key==="start"?' class="annual-start-head"':""}><div class="annual-th"><span>${column.label}</span><button type="button" class="annual-filter-btn" data-annual-filter="${column.key}" aria-label="Filtrar y ordenar ${column.label}" title="Filtrar y ordenar">${ANNUAL_ICON_FUNNEL}</button></div></th>`).join("")}</tr></thead><tbody id="annualClosingRows"><tr><td colspan="6" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
     </section>
     <div class="modal-shell annual-closing-shell" id="annualClosingModal" aria-hidden="true"><div class="modal-backdrop" data-close-annual></div><section class="annual-closing-modal" role="dialog" aria-modal="true" aria-labelledby="annualClosingTitle"><div class="modal-heading"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2 id="annualClosingTitle">Ficha del cliente</h2></div><button class="modal-close" type="button" data-close-annual>×</button></div><div class="annual-stage-tabs" id="annualStageTabs"></div><div class="annual-record-lock" id="annualRecordLock" hidden></div><div class="annual-stage-content" id="annualStageContent"></div><div class="modal-actions"><button type="button" class="secondary-button" data-close-annual>Cerrar</button></div></section></div>`;
   bindHeader();
   document.querySelectorAll("[data-close-annual]").forEach(button=>button.addEventListener("click",closeAnnualClosingModal));
-  document.querySelector("#annualClosingSearch").addEventListener("input",event=>{
-    const query=event.target.value.trim().toLocaleLowerCase("es");
-    document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>{row.hidden=Boolean(query)&&!row.textContent.toLocaleLowerCase("es").includes(query)});
-  });
+  document.querySelector("#annualClosingSearch").addEventListener("input",event=>{annualTableSearch=event.target.value.trim().toLocaleLowerCase("es");applyAnnualTableFilters()});
+  annualTableSearch="";
+  document.querySelectorAll("[data-annual-filter]").forEach(button=>button.addEventListener("click",event=>{event.stopPropagation();openAnnualFilterMenu(button)}));
+  document.querySelector("#annualFiltersClear")?.addEventListener("click",()=>{annualTableFilters={};annualTableSort=null;reorderAnnualClosingRows();applyAnnualTableFilters()});
   try{
-    const clients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&(client.personType||"juridica")==="juridica").sort((a,b)=>{
+    const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&clientIsLegalEntity(client));
+    if(!await loadAnnualClosings(year,true))throw new Error("Sin conexión con el servidor");
+    try{annualAccountingStatus=await apiJson("/api/contabilidad/estado")||{}}catch{annualAccountingStatus=null}
+    await migrateLocalAnnualClosings(activeClients.map(client=>client.id||client.name),year);
+    const clients=activeClients.sort((a,b)=>{
       const pendingDifference=annualPendingCorrections(annualClosingState(b.id||b.name))-annualPendingCorrections(annualClosingState(a.id||a.name));
       return pendingDifference||a.name.localeCompare(b.name,"es",{sensitivity:"base"});
     });
@@ -1889,18 +1986,348 @@ async function renderAnnualClosings(){
     body.innerHTML=clients.length?clients.map(client=>{
       const state=annualClosingState(client.id||client.name);
       const pending=annualPendingCorrections(state);
-      return `<tr class="annual-client-row" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong><small>${escapeHtml(client.cif||"Sin CIF")}</small></td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${annualProgressMarkup(annualStageProgress(state,stage))}${stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
-    }).join(""):'<tr><td colspan="5" class="table-empty">No hay personas jurídicas registradas.</td></tr>';
+      return `<tr class="annual-client-row${state.started?"":" annual-not-started"}" tabindex="0" data-annual-client="${escapeHtml(client.id||client.name)}" data-pending-corrections="${pending}"><td><div class="annual-client-name"><strong title="${escapeHtml(client.name)}">${escapeHtml(client.name)}</strong>${annualAccountingAlert(client)}</div><small>${escapeHtml(client.cif||"Sin CIF")}</small></td><td data-annual-start>${annualStartMarkup(state)}</td>${annualClosingStages.map(stage=>`<td data-annual-progress="${stage.id}">${state.started?annualProgressMarkup(annualStageProgress(state,stage)):annualLockedMarkup()}${state.started&&stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:""}</td>`).join("")}<td data-annual-submission>${annualSubmissionMarkup(state,client.id||client.name)}</td></tr>`;
+    }).join(""):'<tr><td colspan="6" class="table-empty">No hay personas jurídicas registradas.</td></tr>';
     body.querySelectorAll("[data-annual-client]").forEach(row=>{
       const client=clients.find(item=>(item.id||item.name)===row.dataset.annualClient);
       bindAnnualSubmissionControls(row,client.id||client.name);
-      const open=()=>openAnnualClosingModal(client);
+      bindAnnualStartControl(row,client);
+      const open=()=>{if(!annualClosingState(client.id||client.name).started){row.querySelector("[data-annual-start-button]")?.focus();return}openAnnualClosingModal(client)};
       row.addEventListener("click",open);
       row.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}});
     });
+    reorderAnnualClosingRows();applyAnnualTableFilters();
   }catch{
-    document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="5" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
+    document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="6" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
   }
+}
+// Aviso junto al nombre si la empresa no tiene la contabilidad conectada (sin base de AMCOMTA subida) o si hace más de
+// 30 días que no se actualiza. null = no se ha podido consultar (no se avisa para no dar una alarma falsa).
+let annualAccountingStatus=null;
+const ANNUAL_STALE_DAYS=30;
+function annualAccountingInfo(client){
+  if(!annualAccountingStatus)return null;
+  const record=annualAccountingStatus[client.id]||annualAccountingStatus[client.name];
+  if(!record)return{kind:"missing",title:"Sin contabilidad conectada",text:"Esta empresa no tiene la contabilidad conectada: no se ha subido su base de datos de AMCOMTA. Súbela en su ficha («Base de datos de contabilidad») para que la revisión automática del cierre pueda usarla."};
+  const days=record.actualizado?Math.floor((Date.now()-Date.parse(record.actualizado))/864e5):null;
+  if(days!=null&&days>ANNUAL_STALE_DAYS)return{kind:"stale",title:`Contabilidad sin actualizar desde hace ${days} días`,text:`La base de datos de AMCOMTA de esta empresa se actualizó por última vez el ${annualShortDate(record.actualizado)}${record.ejercicio?` (ejercicio ${record.ejercicio})`:""}. Vuelve a subirla para trabajar con los datos al día.`};
+  return null;
+}
+function annualAccountingAlert(client){
+  const info=annualAccountingInfo(client);if(!info)return"";
+  return `<button type="button" class="annual-accounting-alert ${info.kind}" data-accounting-alert="${escapeHtml(info.text)}" data-accounting-title="${escapeHtml(info.title)}" title="${escapeHtml(info.title)}" aria-label="${escapeHtml(info.title)}">!</button>`;
+}
+document.addEventListener("click",event=>{
+  const alertButton=event.target.closest?.("[data-accounting-alert]");if(!alertButton)return;
+  event.stopPropagation();
+  appConfirm({eyebrow:"CONTABILIDAD",title:alertButton.dataset.accountingTitle,message:alertButton.dataset.accountingAlert,alertOnly:true});
+},true);
+function annualLockedMarkup(){
+  return `<div class="annual-locked" title="Pulsa «Iniciar cierre» para habilitar esta etapa"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Bloqueado</span></div>`;
+}
+// Estado del cierre en la columna «Inicio»: sin iniciar (botón azul) · En proceso (naranja) · Finalizado (verde, al
+// marcar «Presentado» con su fecha)
+function annualClosingStatus(state){return state.presented&&state.presentedDate?"done":state.started?"progress":"idle"}
+function annualShortDate(value){return value?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric"}).format(new Date(String(value).slice(0,10)+"T12:00:00")):""}
+function annualStartMarkup(state){
+  const status=annualClosingStatus(state);
+  if(status==="done")return `<button type="button" class="annual-status-pill done" data-annual-start-button title="Cierre presentado el ${annualShortDate(state.presentedDate)} · ver revisión automática"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Finalizado</button>`;
+  if(status==="progress"){
+    const incidents=annualRunOpenIncidents((state.autoReviews||[]).at(-1));
+    return `<button type="button" class="annual-status-pill progress" data-annual-start-button title="Cierre iniciado${state.startedDate?` el ${annualShortDate(state.startedDate)}`:""} · ver revisión automática"><span class="annual-status-dot" aria-hidden="true"></span>En proceso${incidents?`<b title="${incidents} incidencia${incidents===1?"":"s"} en la revisión automática">${incidents}</b>`:""}</button>`;
+  }
+  return `<button type="button" class="annual-start-button" data-annual-start-button><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></svg>Iniciar cierre</button>`;
+}
+function bindAnnualStartControl(row,client){
+  const button=row.querySelector("[data-annual-start-button]");if(!button)return;
+  button.addEventListener("keydown",event=>event.stopPropagation());
+  button.addEventListener("click",event=>{
+    event.stopPropagation();
+    const clientId=client.id||client.name,year=new Date().getFullYear(),state=annualClosingState(clientId,year);
+    if(!state.started){
+      state.started=true;state.startedDate=new Date().toISOString().slice(0,10);
+      saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state);
+      openAnnualAutoReview(client,{run:true});
+    }else openAnnualAutoReview(client);
+  });
+}
+
+// Revisión automática al iniciar el cierre. De momento es una SIMULACIÓN con incidencias inventadas: cuando se vincule
+// la contabilidad (la base de AMCOMTA del cliente), cada paso hará su comprobación real y devolverá sus incidencias.
+// Cada empresa tiene su propio banner; se puede minimizar (queda una pestaña abajo a la derecha) y tener varias a la vez.
+// Historial: state.autoReviews = [{id, date, results:[{task, incidents:[{id, text, where, done}]}]}]; solo la última se edita.
+const annualAutoPanels=new Map();
+const ANNUAL_ICON_LOCK=`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+const ANNUAL_ICON_CHECK=`<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+const ANNUAL_ICON_CHEVRON=`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+function annualAutoReviewTasks(){return annualClosingStages.find(stage=>stage.id==="accounting").tasks}
+// Los avisos (warning) llaman la atención pero no cuentan como incidencias pendientes
+function annualOpenIncidents(result){return(result?.incidents||[]).filter(item=>!item.done&&!item.warning).length}
+function annualWarnings(result){return(result?.incidents||[]).filter(item=>item.warning&&!item.done).length}
+function annualRunOpenIncidents(run){return(run?.results||[]).reduce((sum,result)=>sum+annualOpenIncidents(result),0)}
+// Importes guardados como texto antes del formato 0.000,00 € (p. ej. «7029,28 €»): se muestran con punto de miles
+function annualAmounts(text){return String(text||"").replace(/\d{4,}(?=,\d{2}\s?€)/g,digits=>digits.replace(/\B(?=(\d{3})+(?!\d))/g,"."))}
+function annualDateTime(value){return new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(value))}
+
+// ---- Incidencias inventadas (solo para la simulación)
+function annualSeededRandom(seed){let a=seed>>>0||1;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function annualInventIncidents(taskIndex,count,random=Math.random,year=new Date().getFullYear()){
+  const pick=list=>list[Math.floor(random()*list.length)],num=(min,max)=>min+Math.floor(random()*(max-min+1));
+  const y=year-1,amt=()=>new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(num(3000,950000)/100);
+  const date=()=>`${String(num(1,28)).padStart(2,"0")}/${String(num(1,12)).padStart(2,"0")}/${y}`,acc=prefix=>prefix+String(num(1,250)).padStart(8-prefix.length,"0"),entry=()=>num(12,2400);
+  const month=()=>pick(["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"]);
+  const T=[
+    [()=>({text:"El saldo de la cuenta 129 no se ha traspasado tras aprobar las cuentas",where:`Cuenta 12900000 · saldo ${amt()}`}),()=>({text:"La aplicación del resultado no coincide con el acta de aprobación",where:`Asiento ${entry()} · diferencia ${amt()}`}),()=>({text:"No se ha dotado la reserva legal (10 % del beneficio)",where:`Cuenta 11200000 · faltan ${amt()}`})],
+    [()=>({text:`Factura ${y}/${num(1,480)} emitida sin contabilizar`,where:`Libro de emitidas · ${date()} · ${amt()}`}),()=>({text:"Factura contabilizada dos veces",where:`Asientos ${entry()} y ${entry()} · ${amt()}`}),()=>({text:"La base imponible del libro no coincide con la factura",where:`Factura ${y}/${num(1,480)} · diferencia ${amt()}`})],
+    [()=>({text:"Movimiento del extracto bancario sin contabilizar",where:`Cuenta ${acc("572")} · ${date()} · ${amt()}`}),()=>({text:"El saldo contable no coincide con el extracto a 31/12",where:`Cuenta ${acc("572")} · diferencia ${amt()}`}),()=>({text:"Apunte contabilizado que no aparece en el banco",where:`Asiento ${entry()} · ${date()} · ${amt()}`})],
+    [()=>({text:"Cliente con saldo acreedor",where:`Cuenta ${acc("430")} · ${amt()}`}),()=>({text:"Proveedor con saldo deudor",where:`Cuenta ${acc("400")} · ${amt()}`}),()=>({text:"Saldo pendiente con más de un año de antigüedad",where:`Cuenta ${acc("430")} · desde ${date()} · ${amt()}`})],
+    [()=>({text:"La parte a corto plazo del préstamo no se ha reclasificado",where:`Cuenta ${acc("170")} → ${acc("520")} · ${amt()}`}),()=>({text:"Intereses devengados sin periodificar",where:`Cuenta 52700000 · ${amt()}`})],
+    [()=>({text:"Elemento del inmovilizado sin dotación de amortización",where:`Cuenta ${acc("218")} · valor ${amt()}`}),()=>({text:"La dotación supera el coeficiente máximo de las tablas",where:`Cuenta ${acc("281")} · exceso ${amt()}`})],
+    [()=>({text:"Subvención de capital sin imputar a resultados",where:`Cuenta 13000000 → 74600000 · ${amt()}`}),()=>({text:"Falta el efecto impositivo de la subvención",where:`Cuenta 47900000 · ${amt()}`})],
+    [()=>({text:`Falta la factura de ${month()} de ${pick(["suministro eléctrico","telefonía","alquiler del local","seguro","renting del vehículo","mantenimiento"])}`,where:`Proveedor ${acc("400")} · importe habitual ${amt()}`})],
+    [()=>({text:"Elemento sin fecha de alta en la tabla de amortización",where:`Cuenta ${acc("217")}`}),()=>({text:"El valor de la tabla no cuadra con la contabilidad",where:`Cuenta ${acc("281")} · diferencia ${amt()}`})],
+    [()=>({text:"Los vencimientos de la tabla no cuadran con el saldo de deudas",where:`Cuentas 170/520 · diferencia ${amt()}`}),()=>({text:"Préstamo sin cuadro de amortización",where:`Cuenta ${acc("170")} · saldo ${amt()}`})],
+    [()=>({text:"Activo financiero sin clasificar entre largo y corto plazo",where:`Cuenta ${acc("252")} · ${amt()}`}),()=>({text:"Deuda a corto plazo clasificada como largo plazo",where:`Cuenta ${acc("171")} · ${amt()}`})]
+  ];
+  const templates=T[taskIndex]||T[0];
+  return Array.from({length:count},()=>({id:Math.floor(random()*1e9).toString(36)+num(10,99),...pick(templates)(),done:false}));
+}
+async function simulateAnnualReviewTask(taskIndex,previous){
+  await new Promise(resolve=>setTimeout(resolve,1100+Math.random()*1300));
+  // Si ya se revisó antes: las pendientes siguen, las corregidas sin comentario desaparecen y las corregidas con
+  // comentario (justificadas, p. ej. una factura de diciembre aún sin pagar) se mantienen con su comentario.
+  if(previous)return previous.incidents.filter(item=>!item.done||item.comment).map(item=>({...item}));
+  return Math.random()<.35?annualInventIncidents(taskIndex,1+Math.floor(Math.random()*4)):[];
+}
+// Pasos que ya se revisan con la contabilidad real (el resto sigue simulado). Devuelve { incidents, info }.
+const ANNUAL_REAL_STEPS=new Set([0,1,2,3,4,5,6]);
+// Aclaraciones de algunos pasos (icono «i» junto al encabezado)
+const ANNUAL_STEP_NOTES={3:"Ahora mismo solo se revisan las cuentas de 4000000000 a 4399999999 (proveedores, acreedores y clientes)."};
+async function annualReviewStep(taskIndex,previous,panel){
+  if(!ANNUAL_REAL_STEPS.has(taskIndex))return{incidents:await simulateAnnualReviewTask(taskIndex,previous)};
+  const started=Date.now();let result;
+  try{result=await apiJson(`/api/cierres/revision?paso=${taskIndex}&client=${encodeURIComponent(panel.clientId)}`)}
+  catch(error){result={incidents:[{id:"error",text:"No se ha podido revisar con la contabilidad",where:error.message||"Inténtalo de nuevo"}],info:[]}}
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,900-(Date.now()-started)))); // que se vea la rueda
+  // Lo marcado antes como corregido se conserva si la incidencia sigue apareciendo (misma id), con su comentario
+  const before=new Map((previous?.incidents||[]).map(item=>[item.id,item]));
+  const incidents=(result.incidents||[]).map(item=>{const old=before.get(item.id);return old?.done?{...item,done:true,comment:old.comment,commentBy:old.commentBy,commentAt:old.commentAt}:{...item,done:false}});
+  return{incidents,info:result.info||[],real:true};
+}
+
+// ---- Banner
+function annualAutoScrollLock(){document.documentElement.classList.toggle("annual-auto-lock",[...annualAutoPanels.values()].some(panel=>!panel.shell.hidden))}
+function annualAutoDock(){let dock=document.querySelector(".annual-auto-dock");if(!dock){dock=document.createElement("div");dock.className="annual-auto-dock";document.body.append(dock)}return dock}
+function annualAutoView(panel){
+  const runs=annualClosingState(panel.clientId,panel.year).autoReviews||[];
+  const index=panel.view<0||panel.view>=runs.length?runs.length-1:panel.view;
+  return{runs,index,run:runs[index]||null,editable:index===runs.length-1&&!panel.running&&panel.recheck==null};
+}
+function annualAutoItemHtml(panel,task,index,mode,result,editable){
+  const open=mode==="done"&&panel.open.has(index),pending=annualOpenIncidents(result),total=result?.incidents?.length||0;
+  const icon=mode==="done"?ANNUAL_ICON_CHECK:mode==="active"?'<span class="annual-auto-spinner" aria-label="Revisando"></span>':ANNUAL_ICON_LOCK;
+  const warnings=annualWarnings(result);
+  const right=mode!=="done"?"":pending
+    ?`<span class="annual-auto-incidents">${pending}<small>incidencia${pending===1?"":"s"}</small></span>`
+    :warnings?`<span class="annual-auto-warnings" title="Avisos que no bloquean el cierre">${warnings}<small>aviso${warnings===1?"":"s"}</small></span>`
+    :`<span class="annual-auto-ok" title="${total?"Incidencias corregidas":"Sin incidencias"}">${ANNUAL_ICON_CHECK}</span>`;
+  const infoHtml=result?.info?.length?`<ul class="annual-auto-info">${result.info.map(line=>`<li>${escapeHtml(annualAmounts(line))}</li>`).join("")}</ul>`:"";
+  let detail="";
+  if(open){
+    detail=!total?`<div class="annual-auto-detail ok"><span>${ANNUAL_ICON_CHECK}</span><p><strong>Este proceso está correcto</strong><small>No se ha encontrado ninguna incidencia en esta revisión.</small></p></div>${infoHtml?`<div class="annual-auto-detail annual-auto-detail-info">${infoHtml}</div>`:""}`
+      :`<div class="annual-auto-detail">${infoHtml}<ul>${result.incidents.map(item=>{
+        // Avisos: solo información, salvo los que se pueden marcar como revisados (confirm), que llevan casilla
+        if(item.warning&&!item.confirm)return `<li class="warning"><label><i class="annual-auto-bullet" aria-hidden="true"></i><span><strong>${escapeHtml(annualAmounts(item.text))}</strong><small>${escapeHtml(annualAmounts(item.where))}</small></span></label><span class="annual-auto-incident-tags"><em>Aviso</em></span></li>`;
+        const key=`${index}:${item.id}`,writing=editable&&panel.commenting===key,showing=!writing&&item.comment&&panel.comments.has(key);
+        const isNew=writing&&panel.commentingNew;
+        const comment=writing?`<div class="annual-auto-comment-form"><label>${item.confirm?"Comentario (por qué está correcto)":"Comentario sobre la corrección"}<textarea data-auto-comment-text rows="3" maxlength="600" placeholder="Ej.: es el saldo de una factura del 30 de diciembre que aún no se ha pagado.">${escapeHtml(item.comment||"")}</textarea></label><div>${isNew?"":`<button type="button" class="annual-auto-unfix" data-auto-unfix="${escapeHtml(key)}">Marcar como pendiente</button>`}<button type="button" class="secondary-button" data-auto-comment-skip>${isNew?"Sin comentario":"Cancelar"}</button><button type="button" class="primary blue-button" data-auto-comment-save="${escapeHtml(key)}">${isNew?"Guardar comentario":"Guardar cambios"}</button></div></div>`
+          :showing?`<div class="annual-auto-comment"><p>${escapeHtml(item.comment)}</p><small>${escapeHtml(item.commentBy||"")}${item.commentAt?` · ${annualDateTime(item.commentAt)}`:""}</small></div>`:"";
+        // Una vez corregida queda bloqueada: para cambiarla hay que pulsar «Editar» y confirmar
+        const box=editable&&!item.done?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}" title="${item.confirm?"Marcar como correcto":"Marcar como corregida"}">`:editable?`<span class="annual-auto-fixed-box" title="Corregida · pulsa «Editar» para modificarla">${ANNUAL_ICON_CHECK}</span>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`;
+        const edit=editable&&item.done&&!writing?`<button type="button" class="annual-auto-edit-btn" data-auto-comment-edit="${escapeHtml(key)}">Editar</button>`:"";
+        return `<li class="${item.done?"fixed":item.warning?"warning":""}"><label>${box}<span><strong>${escapeHtml(annualAmounts(item.text))}</strong><small>${escapeHtml(annualAmounts(item.where))}</small></span></label><span class="annual-auto-incident-tags">${item.cuenta?`<button type="button" class="annual-auto-mayor-btn" data-auto-mayor="${escapeHtml(item.cuenta)}" title="Ver los movimientos de la cuenta que ha leído la app">Ver mayor</button>`:""}${edit}${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?`<em>${item.warning?"Revisada":item.confirm?"Correcta":"Corregida"}</em>`:item.confirm&&editable?`<small class="annual-auto-confirm-hint">${item.warning?"Marca si ya está revisada":"Marca si está correcto"}</small>`:item.warning?"<em>Aviso</em>":""}</span>${comment}</li>`;
+      }).join("")}</ul>
+        ${editable?`<div class="annual-auto-detail-actions"><small>${pending&&result.incidents.filter(item=>!item.done&&!item.warning).every(item=>item.confirm)?"Comprueba cada saldo (extracto del banco, facturas pendientes…) y márcalo como correcto; añade un comentario si hace falta explicarlo.":pending?"Corrige en la contabilidad, marca las incidencias corregidas y vuelve a revisar este proceso.":total>warnings?"Todas marcadas como corregidas. Vuelve a revisar para confirmarlo.":"Los avisos no bloquean el cierre. Vuelve a revisar cuando estén resueltos."}${result?.real?" Si has cambiado la contabilidad, sube antes la base de AMCOMTA actualizada.":""}</small><button type="button" data-auto-recheck="${index}">↻ Volver a revisar</button></div>`:""}</div>`;
+  }
+  return `<li class="annual-auto-item ${mode}${open?" open":""}" data-auto-item="${index}"><div class="annual-auto-row"${mode==="done"?` role="button" tabindex="0" aria-expanded="${open}" data-auto-toggle="${index}"`:""}><span class="annual-auto-icon">${icon}</span><span class="annual-auto-title">${escapeHtml(task)}${ANNUAL_STEP_NOTES[index]?`<span class="annual-auto-note" tabindex="0" title="${escapeHtml(ANNUAL_STEP_NOTES[index])}" aria-label="${escapeHtml(ANNUAL_STEP_NOTES[index])}" data-tip="${escapeHtml(ANNUAL_STEP_NOTES[index])}">i</span>`:""}${ANNUAL_REAL_STEPS.has(index)?'<span class="annual-auto-real" title="Se revisa con la contabilidad real del cliente">Contabilidad</span>':""}</span><span class="annual-auto-result">${right}</span>${mode==="done"?`<span class="annual-auto-chevron">${ANNUAL_ICON_CHEVRON}</span>`:""}</div>${detail}</li>`;
+}
+function renderAnnualAutoPanel(panel){
+  const tasks=annualAutoReviewTasks(),shell=panel.shell,{runs,index,run,editable}=annualAutoView(panel);
+  const list=shell.querySelector(".annual-auto-list"),scroll=list.scrollTop;
+  let done=0,html="",status="",statusClass="";
+  if(panel.running){
+    done=panel.live.results.length;
+    html=tasks.map((task,i)=>annualAutoItemHtml(panel,task,i,i<done?"done":i===done?"active":"pending",panel.live.results[i],false)).join("");
+    status=`Revisando: ${tasks[done]||""}…`;
+  }else if(run){
+    done=Math.min(run.results.length,tasks.length);
+    html=tasks.map((task,i)=>annualAutoItemHtml(panel,task,i,panel.recheck===i?"active":run.results[i]?"done":"pending",run.results[i],editable)).join("");
+    const total=annualRunOpenIncidents(run),withIssues=run.results.filter(result=>annualOpenIncidents(result)>0).length;
+    statusClass=total?"warn":"ok";
+    status=panel.recheck!=null?`Volviendo a revisar: ${tasks[panel.recheck]}…`:total?`Revisión terminada: ${total} incidencia${total===1?"":"s"} pendiente${total===1?"":"s"} en ${withIssues} tarea${withIssues===1?"":"s"}.`:"Revisión terminada sin incidencias pendientes.";
+  }else{
+    html=tasks.map((task,i)=>annualAutoItemHtml(panel,task,i,"pending",null,false)).join("");
+    status="Todavía no se ha hecho la revisión automática de este cierre.";
+  }
+  list.innerHTML=html;list.scrollTop=scroll;
+  shell.querySelector("[data-auto-bar]").style.width=`${Math.round(done/tasks.length*100)}%`;
+  shell.querySelector("[data-auto-count]").textContent=`${done}/${tasks.length}`;
+  const history=runs.length&&!panel.running?`<select data-auto-history aria-label="Historial de revisiones">${runs.map((item,i)=>`<option value="${i}" ${i===index?"selected":""}>${annualDateTime(item.date)}${i===runs.length-1?" · última":""}</option>`).slice().reverse().join("")}</select>`:"";
+  const statusEl=shell.querySelector("[data-auto-status]");
+  statusEl.className=`annual-auto-status ${panel.running||panel.recheck!=null?"":statusClass}`;
+  statusEl.innerHTML=`<span>${escapeHtml(status)}</span>${history}`;
+  const old=!panel.running&&run&&index!==runs.length-1;
+  shell.querySelector("[data-auto-readonly]").hidden=!old;
+  const runButton=shell.querySelector("[data-auto-run]");
+  runButton.hidden=panel.running||panel.recheck!=null||old;runButton.textContent=runs.length?"Repetir revisión":"Iniciar revisión";
+  shell.querySelector("[data-auto-latest]").hidden=!old;
+  if(panel.running)list.querySelector(".annual-auto-item.active")?.scrollIntoView({block:"nearest",behavior:"smooth"});
+  renderAnnualAutoChip(panel);
+}
+function renderAnnualAutoChip(panel){
+  if(!panel.chip)return;
+  const tasks=annualAutoReviewTasks(),{run}=annualAutoView(panel),busy=panel.running||panel.recheck!=null,pending=annualRunOpenIncidents(run);
+  panel.chip.className=`annual-auto-chip ${busy?"busy":pending?"warn":run?"ok":""}`;
+  panel.chip.innerHTML=`<button type="button" class="annual-auto-chip-open" title="Abrir la revisión de ${escapeHtml(panel.client.name)}"><span class="annual-auto-chip-icon">${busy?'<span class="annual-auto-spinner"></span>':pending?`<b>${pending}</b>`:run?ANNUAL_ICON_CHECK:ANNUAL_ICON_LOCK}</span><span class="annual-auto-chip-text"><strong>${escapeHtml(panel.client.name)}</strong><small>${panel.running?`Revisando ${panel.live.results.length}/${tasks.length}`:panel.recheck!=null?"Volviendo a revisar…":pending?`${pending} incidencia${pending===1?"":"s"} pendiente${pending===1?"":"s"}`:run?"Sin incidencias":"Sin revisar"}</small></span></button>${busy?"":`<button type="button" class="annual-auto-chip-close" aria-label="Cerrar">×</button>`}`;
+  panel.chip.querySelector(".annual-auto-chip-open").addEventListener("click",()=>restoreAnnualAutoPanel(panel));
+  panel.chip.querySelector(".annual-auto-chip-close")?.addEventListener("click",()=>closeAnnualAutoPanel(panel));
+}
+function restoreAnnualAutoPanel(panel){
+  annualAutoPanels.forEach(other=>{if(other!==panel&&!other.shell.hidden)minimizeAnnualAutoPanel(other)});
+  panel.chip?.remove();panel.chip=null;panel.shell.hidden=false;
+  renderAnnualAutoPanel(panel);annualAutoScrollLock();
+  panel.shell.querySelector(".annual-auto").focus({preventScroll:true});
+}
+function minimizeAnnualAutoPanel(panel){
+  panel.shell.hidden=true;
+  if(!panel.chip){panel.chip=document.createElement("div");annualAutoDock().append(panel.chip)}
+  renderAnnualAutoChip(panel);annualAutoScrollLock();
+}
+function closeAnnualAutoPanel(panel){
+  if(panel.running||panel.recheck!=null)return minimizeAnnualAutoPanel(panel);
+  panel.shell.remove();panel.chip?.remove();annualAutoPanels.delete(panel.clientId);annualAutoScrollLock();
+}
+async function runAnnualAutoReview(panel){
+  if(panel.running||panel.recheck!=null)return;
+  const tasks=annualAutoReviewTasks(),previous=(annualClosingState(panel.clientId,panel.year).autoReviews||[]).at(-1);
+  panel.running=true;panel.view=-1;panel.open.clear();panel.live={results:[]};renderAnnualAutoPanel(panel);
+  try{
+    for(let i=0;i<tasks.length;i++){
+      const step=await annualReviewStep(i,previous?.results?.[i],panel);
+      panel.live.results.push({task:tasks[i],incidents:step.incidents,...(step.info?{info:step.info}:{}),...(step.real?{real:true}:{})});
+      if(!panel.shell.hidden)renderAnnualAutoPanel(panel);else renderAnnualAutoChip(panel);
+    }
+    const state=annualClosingState(panel.clientId,panel.year);
+    state.autoReviews=[...(state.autoReviews||[]),{id:`r${Date.now().toString(36)}`,date:new Date().toISOString(),simulated:true,results:panel.live.results}].slice(-30);
+    saveAnnualClosingState(panel.clientId,state,panel.year);updateAnnualClosingTableRow(panel.clientId,state);
+  }finally{panel.running=false;panel.live=null;renderAnnualAutoPanel(panel)}
+}
+async function recheckAnnualAutoTask(panel,index){
+  if(panel.running||panel.recheck!=null)return;
+  panel.recheck=index;panel.open.delete(index);renderAnnualAutoPanel(panel);
+  try{
+    const current=(annualClosingState(panel.clientId,panel.year).autoReviews||[]).at(-1)?.results?.[index];
+    const step=await annualReviewStep(index,current,panel);
+    const state=annualClosingState(panel.clientId,panel.year),run=(state.autoReviews||[]).at(-1);
+    if(run?.results?.[index]){run.results[index].incidents=step.incidents;if(step.info)run.results[index].info=step.info;if(step.real)run.results[index].real=true;run.results[index].rechecked=new Date().toISOString();saveAnnualClosingState(panel.clientId,state,panel.year);updateAnnualClosingTableRow(panel.clientId,state)}
+  }finally{panel.recheck=null;panel.open.add(index);renderAnnualAutoPanel(panel)}
+}
+// Mayor de una cuenta tal como lo lee la app de la base de AMCOMTA, para cotejarlo con AMCOMTA
+async function openAnnualMayor(clientId,cuenta){
+  document.querySelector(".annual-mayor-shell")?.remove();
+  const shell=document.createElement("div");shell.className="annual-mayor-shell";
+  shell.innerHTML=`<div class="annual-mayor-backdrop" data-mayor-close></div><section class="annual-mayor" role="dialog" aria-modal="true" aria-label="Mayor de la cuenta ${escapeHtml(cuenta)}"><header><div><p class="eyebrow">MAYOR · BASE DE AMCOMTA</p><h3>${escapeHtml(cuenta)}</h3><small data-mayor-name>Cargando…</small></div><button type="button" class="modal-close" data-mayor-close aria-label="Cerrar">×</button></header><div class="annual-mayor-body"><p class="annual-mayor-loading">Leyendo la base…</p></div></section>`;
+  document.body.append(shell);
+  const close=()=>{shell.remove();document.removeEventListener("keydown",keys,true)},keys=event=>{if(event.key==="Escape"){event.stopPropagation();close()}};
+  document.addEventListener("keydown",keys,true);shell.addEventListener("click",event=>{if(event.target.closest("[data-mayor-close]"))close()});
+  const money=value=>value?new Intl.NumberFormat("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2}).format(value):"";
+  try{
+    const data=await apiJson(`/api/contabilidad/mayor?client=${encodeURIComponent(clientId)}&cuenta=${encodeURIComponent(cuenta)}`);
+    shell.querySelector("[data-mayor-name]").textContent=`${data.nombre||"Sin nombre"} · ejercicio ${data.ejercicio||"—"}`;
+    let saldo=0,debe=0,haber=0;const fuera=data.movimientos.filter(m=>m.fuera).length;
+    const rows=data.movimientos.map(m=>{const cuenta=!m.fuera&&m.especial!=="cierre";if(cuenta){saldo+=m.debe-m.haber;debe+=m.debe;haber+=m.haber}
+      return `<tr class="${m.fuera?"fuera":m.especial?"especial":""}"><td>${escapeHtml(m.fecha?m.fecha.split("-").reverse().join("/"):"")}</td><td>${escapeHtml(m.asiento)}</td><td>${escapeHtml(m.contabilidad)}</td><td>${escapeHtml(m.concepto)}${m.fuera?' <em>otro ejercicio · no cuenta</em>':m.especial==="cierre"?' <em>cierre · no cuenta</em>':m.especial?` <em>${m.especial}</em>`:""}</td><td class="num">${money(m.debe)}</td><td class="num">${money(m.haber)}</td><td class="num">${cuenta?money(Math.round(saldo*100)/100)||"0,00":""}</td></tr>`}).join("");
+    const s=Math.round(saldo*100)/100;
+    shell.querySelector(".annual-mayor-body").innerHTML=`<div class="annual-mayor-summary"><span>Suma debe <b>${money(Math.round(debe*100)/100)||"0,00"}</b></span><span>Suma haber <b>${money(Math.round(haber*100)/100)||"0,00"}</b></span><span>Saldo <b>${money(Math.abs(s))||"0,00"} ${s>0.004?"deudor":s<-0.004?"acreedor":""}</b></span></div>${fuera?`<p class="annual-mayor-note">${fuera} movimiento${fuera===1?"":"s"} de otros ejercicios en la base: salen en gris y no cuentan para el saldo.</p>`:""}<div class="annual-mayor-table"><table><thead><tr><th>Fecha</th><th>Asiento</th><th>Cont.</th><th>Ampliación</th><th class="num">Debe</th><th class="num">Haber</th><th class="num">Saldo</th></tr></thead><tbody>${rows||'<tr><td colspan="7">Sin movimientos</td></tr>'}</tbody></table></div>`;
+  }catch(error){shell.querySelector(".annual-mayor-body").innerHTML=`<p class="annual-mayor-loading">${escapeHtml(error.message||"No se pudo leer el mayor.")}</p>`;shell.querySelector("[data-mayor-name]").textContent=""}
+}
+function openAnnualAutoReview(client,{run=false}={}){
+  const clientId=client.id||client.name,year=new Date().getFullYear();
+  let panel=annualAutoPanels.get(clientId);
+  if(!panel){
+    const shell=document.createElement("div");shell.className="annual-auto-shell";shell.hidden=true;
+    shell.innerHTML=`<div class="annual-auto-backdrop" data-auto-close></div>
+      <section class="annual-auto" tabindex="-1" role="dialog" aria-modal="true" aria-label="Revisión automática del cierre de ${escapeHtml(client.name)}">
+        <header class="annual-auto-head"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2>Revisión automática del cierre</h2><small>${escapeHtml(client.name)}</small></div><div class="annual-auto-head-actions"><button type="button" class="annual-auto-min" data-auto-min aria-label="Minimizar" title="Minimizar para seguir trabajando">–</button><button type="button" class="modal-close" data-auto-close aria-label="Cerrar">×</button></div></header>
+        <div class="annual-auto-progress"><div class="annual-auto-bar"><span data-auto-bar></span></div><strong data-auto-count>0/0</strong></div>
+        <div class="annual-auto-status" data-auto-status></div>
+        <p class="annual-auto-readonly" data-auto-readonly hidden>Revisión anterior, solo de consulta. Únicamente se puede modificar la última.</p>
+        <ol class="annual-auto-list"></ol>
+        <footer class="annual-auto-foot"><small>Los pasos marcados con «Contabilidad» se revisan con la base de AMCOMTA del cliente; el resto, de momento, es una simulación.</small><div><button type="button" class="secondary-button" data-auto-latest hidden>Ver la última</button><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="primary blue-button" data-auto-close>Cerrar</button></div></footer>
+      </section>`;
+    document.body.append(shell);
+    panel={clientId,client,year,shell,chip:null,running:false,live:null,recheck:null,view:-1,open:new Set(),comments:new Set(),commenting:null};
+    const findIncident=key=>{const [i,id]=String(key).split(":"),state=annualClosingState(clientId,year),item=(state.autoReviews||[]).at(-1)?.results?.[Number(i)]?.incidents?.find(entry=>entry.id===id);return{state,item}};
+    annualAutoPanels.set(clientId,panel);
+    shell.addEventListener("click",event=>{
+      const target=event.target;
+      if(target.closest("[data-auto-close]"))return closeAnnualAutoPanel(panel);
+      if(target.closest("[data-auto-min]"))return minimizeAnnualAutoPanel(panel);
+      if(target.closest("[data-auto-run]"))return runAnnualAutoReview(panel);
+      if(target.closest("[data-auto-latest]")){panel.view=-1;panel.open.clear();return renderAnnualAutoPanel(panel)}
+      const recheck=target.closest("[data-auto-recheck]");if(recheck)return recheckAnnualAutoTask(panel,Number(recheck.dataset.autoRecheck));
+      const mayorButton=target.closest("[data-auto-mayor]");if(mayorButton){event.preventDefault();return openAnnualMayor(clientId,mayorButton.dataset.autoMayor)}
+      const showComment=target.closest("[data-auto-comment-toggle]");
+      if(showComment){const key=showComment.dataset.autoCommentToggle;panel.comments.has(key)?panel.comments.delete(key):panel.comments.add(key);return renderAnnualAutoPanel(panel)}
+      const editComment=target.closest("[data-auto-comment-edit]");
+      if(editComment){panel.commenting=editComment.dataset.autoCommentEdit;panel.commentingNew=false;renderAnnualAutoPanel(panel);return shell.querySelector("[data-auto-comment-text]")?.focus()}
+      if(target.closest("[data-auto-comment-skip]")){panel.commenting=null;return renderAnnualAutoPanel(panel)}
+      const unfix=target.closest("[data-auto-unfix]");
+      if(unfix){
+        const key=unfix.dataset.autoUnfix;
+        appConfirm({eyebrow:"INCIDENCIA CORREGIDA",title:"¿Marcar como pendiente?",message:"La incidencia volverá a contar como pendiente y se quitará su comentario.",ok:"Marcar como pendiente",danger:true}).then(ok=>{
+          if(!ok)return;
+          const {state,item}=findIncident(key);
+          if(item){item.done=false;delete item.comment;delete item.commentBy;delete item.commentAt;saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state)}
+          panel.commenting=null;panel.comments.delete(key);renderAnnualAutoPanel(panel);
+        });
+        return;
+      }
+      const saveComment=target.closest("[data-auto-comment-save]");
+      if(saveComment){
+        const key=saveComment.dataset.autoCommentSave,text=shell.querySelector("[data-auto-comment-text]")?.value.trim()||"",{state,item}=findIncident(key);
+        if(item){
+          if(text){item.comment=text;item.commentBy=signedInUser?.name||"";item.commentAt=new Date().toISOString();panel.comments.add(key)}
+          else{delete item.comment;delete item.commentBy;delete item.commentAt}
+          saveAnnualClosingState(clientId,state,year);
+        }
+        panel.commenting=null;return renderAnnualAutoPanel(panel);
+      }
+      const toggle=target.closest("[data-auto-toggle]");
+      if(toggle){const i=Number(toggle.dataset.autoToggle);panel.open.has(i)?panel.open.delete(i):panel.open.add(i);renderAnnualAutoPanel(panel)}
+    });
+    shell.addEventListener("keydown",event=>{
+      if(event.key==="Escape"){event.stopPropagation();if(panel.commenting){panel.commenting=null;return renderAnnualAutoPanel(panel)}return closeAnnualAutoPanel(panel)}
+      const toggle=event.target.closest?.("[data-auto-toggle]");
+      if(toggle&&(event.key==="Enter"||event.key===" ")){event.preventDefault();toggle.click();shell.querySelector(`[data-auto-toggle="${toggle.dataset.autoToggle}"]`)?.focus()}
+    });
+    shell.addEventListener("change",event=>{
+      const fix=event.target.closest("[data-auto-fix]");
+      if(fix){
+        const i=Number(fix.dataset.autoFix),state=annualClosingState(clientId,year),last=(state.autoReviews||[]).at(-1),item=last?.results?.[i]?.incidents?.find(entry=>entry.id===fix.value);
+        if(item){item.done=fix.checked;saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state)}
+        // Al marcarla como corregida a mano se abre el recuadro para explicar la corrección
+        panel.commenting=fix.checked&&item?`${i}:${item.id}`:null;panel.commentingNew=true;
+        renderAnnualAutoPanel(panel);
+        if(panel.commenting){const box=shell.querySelector("[data-auto-comment-text]");box?.focus();box?.closest("li")?.scrollIntoView({block:"nearest",behavior:"smooth"})}
+        return;
+      }
+      const history=event.target.closest("[data-auto-history]");
+      if(history){panel.view=Number(history.value);panel.open.clear();renderAnnualAutoPanel(panel)}
+    });
+  }
+  restoreAnnualAutoPanel(panel);
+  if(run)runAnnualAutoReview(panel);
 }
 function annualSubmissionMarkup(state,clientId){
   const stagesComplete=annualClosingStages.every(stage=>annualStageProgress(state,stage)===100);
@@ -2022,6 +2449,7 @@ function openAnnualClosingModal(client){
   modal.dataset.clientName=client.name;
   document.querySelector("#annualClosingTitle").textContent=client.name;
   const state=annualClosingState(clientId);
+  if(!state.started)return;
   const firstPending=annualClosingStages.find(stage=>annualStageProgress(state,stage)<100);
   renderAnnualClosingStage(firstPending?.id||annualClosingStages.at(-1).id);
   modal.classList.add("open");modal.setAttribute("aria-hidden","false");
@@ -2134,8 +2562,12 @@ function openAnnualRecordUnlock(clientId){
 function updateAnnualClosingTableRow(clientId,state){
   const row=[...document.querySelectorAll("[data-annual-client]")].find(item=>item.dataset.annualClient===clientId);if(!row)return;
   const pending=annualPendingCorrections(state);row.dataset.pendingCorrections=String(pending);
+  row.classList.toggle("annual-not-started",!state.started);
+  const startCell=row.querySelector("[data-annual-start]");
+  if(startCell){startCell.innerHTML=annualStartMarkup(state);bindAnnualStartControl(row,{id:clientId,name:row.querySelector("td strong")?.textContent||clientId})}
   annualClosingStages.forEach(stage=>{
     const cell=row.querySelector(`[data-annual-progress="${stage.id}"]`);if(!cell)return;
+    if(!state.started){cell.innerHTML=annualLockedMarkup();return}
     cell.innerHTML=annualProgressMarkup(annualStageProgress(state,stage))+(stage.id==="review"&&pending?`<span class="annual-review-alert" title="${pending} corrección${pending===1?"":"es"} pendiente${pending===1?"":"s"}"><span class="annual-review-alert-icon"><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="#d92d20" d="M12.8 4.2c1.4-2.5 5-2.5 6.4 0l11.9 20.5c1.4 2.4-.4 5.3-3.1 5.3H4c-2.7 0-4.5-2.9-3.1-5.3L12.8 4.2Z"/><path fill="#ffffff" d="M14.45 9.7h3.1l-.5 10.4h-2.1l-.5-10.4ZM16 25.4a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z"/></svg></span><b>${pending}</b></span>`:"");
   });
   const submission=row.querySelector("[data-annual-submission]");if(submission){submission.innerHTML=annualSubmissionMarkup(state,clientId);bindAnnualSubmissionControls(row,clientId)}
@@ -2143,7 +2575,91 @@ function updateAnnualClosingTableRow(clientId,state){
 }
 function reorderAnnualClosingRows(){
   const body=document.querySelector("#annualClosingRows");if(!body)return;
-  [...body.querySelectorAll("[data-annual-client]")].sort((a,b)=>Number(b.dataset.pendingCorrections||0)-Number(a.dataset.pendingCorrections||0)||a.children[0].textContent.localeCompare(b.children[0].textContent,"es",{sensitivity:"base"})).forEach(row=>body.appendChild(row));
+  const byName=(a,b)=>a.children[0].querySelector("strong").textContent.localeCompare(b.children[0].querySelector("strong").textContent,"es",{sensitivity:"base"});
+  const rows=[...body.querySelectorAll("[data-annual-client]")];
+  if(annualTableSort){
+    const {key,dir}=annualTableSort,value=row=>annualRowInfo(row)[key].sort;
+    rows.sort((a,b)=>{const x=value(a),y=value(b);return(typeof x==="string"?x.localeCompare(y,"es",{sensitivity:"base"}):x-y)*dir||byName(a,b)});
+  }else rows.sort((a,b)=>Number(b.dataset.pendingCorrections||0)-Number(a.dataset.pendingCorrections||0)||byName(a,b));
+  rows.forEach(row=>body.appendChild(row));
+  applyAnnualTableFilters();
+}
+
+// ---- Filtros por columna de Cierres anuales (como en Excel): ordenar y elegir qué valores se muestran
+let annualTableFilters={},annualTableSort=null,annualTableSearch="";
+const ANNUAL_ICON_FUNNEL=`<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z"/></svg>`;
+function annualFilterColumns(){
+  const stageOptions=id=>[["locked","Bloqueado"],["zero","Sin empezar (0 %)"],["partial","En curso"],["complete","Completado (100 %)"],...(id==="review"?[["corrections","Con correcciones pendientes"]]:[])];
+  return[
+    {key:"client",label:"Cliente",sortLabels:["De la A a la Z","De la Z a la A"]},
+    {key:"start",label:"Inicio",options:[["idle","Sin iniciar"],["progress","En proceso"],["done","Finalizado"],["incidents","Con incidencias pendientes"]],sortLabels:["Sin iniciar primero","Finalizados primero"]},
+    ...annualClosingStages.map(stage=>({key:stage.id,label:stage.label,options:stageOptions(stage.id),sortLabels:["De menor a mayor avance","De mayor a menor avance"]})),
+    {key:"submission",label:"Presentado",options:[["yes","Presentado"],["no","Sin presentar"]],sortLabels:["Fecha más antigua primero","Fecha más reciente primero"]}
+  ];
+}
+function annualRowInfo(row){
+  const clientId=row.dataset.annualClient,state=annualClosingState(clientId),name=row.querySelector("td strong")?.textContent||clientId;
+  const status=annualClosingStatus(state),incidents=annualRunOpenIncidents((state.autoReviews||[]).at(-1));
+  const info={client:{tags:[name],sort:name},start:{tags:[status,...(incidents?["incidents"]:[])],sort:{idle:0,progress:1,done:2}[status]},submission:{tags:[state.presented&&state.presentedDate?"yes":"no"],sort:state.presented&&state.presentedDate?Date.parse(state.presentedDate):-1}};
+  annualClosingStages.forEach(stage=>{
+    const progress=annualStageProgress(state,stage),tag=!state.started?"locked":progress===0?"zero":progress===100?"complete":"partial";
+    info[stage.id]={tags:[tag,...(stage.id==="review"&&annualPendingCorrections(state)?["corrections"]:[])],sort:state.started?progress:-1};
+  });
+  return info;
+}
+function applyAnnualTableFilters(){
+  const rows=[...document.querySelectorAll("#annualClosingRows [data-annual-client]")];if(!rows.length&&!document.querySelector("#annualClosingRows"))return;
+  let visible=0;
+  rows.forEach(row=>{
+    const info=annualRowInfo(row);
+    const ok=(!annualTableSearch||row.textContent.toLocaleLowerCase("es").includes(annualTableSearch))&&Object.entries(annualTableFilters).every(([key,selected])=>!selected||info[key].tags.some(tag=>selected.has(tag)));
+    row.hidden=!ok;if(ok)visible++;
+  });
+  document.querySelectorAll("[data-annual-filter]").forEach(button=>{const key=button.dataset.annualFilter;button.classList.toggle("on",Boolean(annualTableFilters[key])||annualTableSort?.key===key)});
+  const active=Object.values(annualTableFilters).some(Boolean)||annualTableSort;
+  const bar=document.querySelector("#annualFiltersBar");
+  if(bar){bar.hidden=!active;bar.querySelector("span").textContent=`${visible} de ${rows.length} empresa${rows.length===1?"":"s"} con los filtros aplicados`}
+  const body=document.querySelector("#annualClosingRows");let empty=body?.querySelector(".annual-filter-empty");
+  if(rows.length&&!visible){if(!empty){empty=document.createElement("tr");empty.className="annual-filter-empty";empty.innerHTML='<td colspan="6" class="table-empty">Ninguna empresa cumple los filtros.</td>';body.appendChild(empty)}}else empty?.remove();
+}
+function openAnnualFilterMenu(button){
+  const key=button.dataset.annualFilter,column=annualFilterColumns().find(item=>item.key===key);
+  const existing=document.querySelector(".annual-filter-menu");existing?.remove();if(existing?.dataset.key===key)return;
+  const rows=[...document.querySelectorAll("#annualClosingRows [data-annual-client]")],infos=rows.map(annualRowInfo);
+  const options=column.options||[...new Set(infos.map(info=>info.client.tags[0]))].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"})).map(name=>[name,name]);
+  const count=value=>infos.filter(info=>info[key].tags.includes(value)).length;
+  const selected=new Set(annualTableFilters[key]||options.map(([value])=>value));
+  const menu=document.createElement("div");menu.className="annual-filter-menu";menu.dataset.key=key;
+  menu.innerHTML=`<div class="annual-filter-sort"><button type="button" data-sort="1">↑ ${column.sortLabels[0]}</button><button type="button" data-sort="-1">↓ ${column.sortLabels[1]}</button></div>
+    ${column.options?"":`<label class="annual-filter-search"><input type="search" placeholder="Buscar…" autocomplete="off"></label>`}
+    <div class="annual-filter-list"><label class="annual-filter-all"><input type="checkbox" data-all> <span>(Seleccionar todo)</span></label>${options.map(([value,label])=>`<label data-label="${escapeHtml(label.toLocaleLowerCase("es"))}"><input type="checkbox" value="${escapeHtml(value)}" ${selected.has(value)?"checked":""}> <span>${escapeHtml(label)}</span><small>${count(value)}</small></label>`).join("")}</div>
+    <div class="annual-filter-actions"><button type="button" class="annual-filter-reset">Quitar filtro</button><button type="button" class="secondary-button" data-cancel>Cancelar</button><button type="button" class="primary blue-button" data-ok>Aceptar</button></div>`;
+  document.body.appendChild(menu);
+  const rect=button.getBoundingClientRect(),width=Math.min(290,innerWidth-24);
+  menu.style.width=`${width}px`;menu.style.left=`${Math.max(12,Math.min(rect.left-10,innerWidth-width-12))}px`;menu.style.top=`${Math.max(12,Math.min(rect.bottom+6,innerHeight-menu.offsetHeight-12))}px`;
+  if(annualTableSort?.key===key)menu.querySelector(`[data-sort="${annualTableSort.dir}"]`)?.classList.add("on");
+  const boxes=()=>[...menu.querySelectorAll(".annual-filter-list label:not([hidden]) input:not([data-all])")];
+  const all=menu.querySelector("[data-all]");
+  const syncAll=()=>{const list=boxes(),checked=list.filter(box=>box.checked).length;all.checked=checked===list.length&&list.length>0;all.indeterminate=checked>0&&checked<list.length};
+  syncAll();
+  all.addEventListener("change",()=>{boxes().forEach(box=>box.checked=all.checked);syncAll()});
+  menu.querySelectorAll(".annual-filter-list input:not([data-all])").forEach(box=>box.addEventListener("change",syncAll));
+  const search=menu.querySelector(".annual-filter-search input");
+  search?.addEventListener("input",()=>{const q=search.value.trim().toLocaleLowerCase("es");menu.querySelectorAll(".annual-filter-list label[data-label]").forEach(label=>label.hidden=Boolean(q)&&!label.dataset.label.includes(q));syncAll()});
+  search?.focus();
+  const close=()=>{menu.remove();document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",keys,true);window.removeEventListener("resize",close)};
+  const outside=event=>{if(!menu.contains(event.target)&&!event.target.closest?.(`[data-annual-filter="${key}"]`))close()};
+  const keys=event=>{if(event.key==="Escape"){event.stopPropagation();close()}else if(event.key==="Enter"&&menu.contains(event.target)){event.preventDefault();menu.querySelector("[data-ok]").click()}};
+  setTimeout(()=>{document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",keys,true);window.addEventListener("resize",close)});
+  menu.querySelectorAll("[data-sort]").forEach(sort=>sort.addEventListener("click",()=>{const dir=Number(sort.dataset.sort);annualTableSort=annualTableSort?.key===key&&annualTableSort.dir===dir?null:{key,dir};reorderAnnualClosingRows();close()}));
+  menu.querySelector("[data-cancel]").addEventListener("click",close);
+  menu.querySelector(".annual-filter-reset").addEventListener("click",()=>{delete annualTableFilters[key];if(annualTableSort?.key===key)annualTableSort=null;reorderAnnualClosingRows();close()});
+  menu.querySelector("[data-ok]").addEventListener("click",()=>{
+    // Con el buscador escrito, como en Excel, solo cuentan las opciones que se ven
+    const chosen=new Set([...menu.querySelectorAll(".annual-filter-list label[data-label]")].filter(label=>!label.hidden&&label.querySelector("input").checked).map(label=>label.querySelector("input").value));
+    if(chosen.size===options.length)delete annualTableFilters[key];else annualTableFilters[key]=chosen;
+    applyAnnualTableFilters();close();
+  });
 }
 
 // Modelos de Impresos Hacienda. Los resúmenes anuales (190, 180, 193, 296, 390) no se marcan en la ficha:
@@ -4233,7 +4749,53 @@ async function sendChatMessage(event){
   catch(reason){alert(reason.message)}finally{button.disabled=false}
 }
 
+// Aviso de mensajes sin leer: al entrar en la app (y al volver a ella tras un rato) sale en el centro de la pantalla
+// con los mensajes del chat interno que aún no se han leído, para asegurarnos de que se ven.
+let unreadChatBannerShown=false,unreadChatHiddenAt=0;
+async function showUnreadChatBanner(){
+  if(!signedInUser||document.querySelector(".unread-chat-shell"))return;
+  let groups=[];try{groups=await apiJson("/api/chat/unread")}catch{return}
+  if(!groups.length)return;
+  const total=groups.reduce((sum,group)=>sum+group.messages.length,0);
+  const when=value=>{const date=new Date(value),today=new Date();const sameDay=date.toDateString()===today.toDateString();return new Intl.DateTimeFormat("es-ES",sameDay?{hour:"2-digit",minute:"2-digit"}:{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(date)};
+  const shell=document.createElement("div");shell.className="unread-chat-shell";
+  const render=()=>{
+    const left=groups.reduce((sum,group)=>sum+group.messages.length,0);
+    shell.innerHTML=`<div class="unread-chat-backdrop" data-unread-later></div>
+      <section class="unread-chat" role="dialog" aria-modal="true" aria-labelledby="unreadChatTitle" tabindex="-1">
+        <header><span class="unread-chat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.8 7L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z"/></svg><b>${left>99?"99+":left}</b></span><div><p class="eyebrow">CHAT DEL DESPACHO</p><h2 id="unreadChatTitle">Tienes ${left} mensaje${left===1?"":"s"} sin leer</h2></div><button type="button" class="modal-close" data-unread-later aria-label="Ver más tarde">×</button></header>
+        <div class="unread-chat-list">${groups.map(group=>`<article class="unread-chat-group" data-sender="${escapeHtml(group.senderId)}">
+          <div class="unread-chat-from"><span class="chat-avatar">${escapeHtml(workerInitials(group.senderName))}</span><div><strong>${escapeHtml(group.senderName)}</strong><small>${group.messages.length} mensaje${group.messages.length===1?"":"s"} nuevo${group.messages.length===1?"":"s"}</small></div></div>
+          <div class="unread-chat-messages">${group.messages.map(message=>`<div class="unread-chat-message"><p>${message.attachment?`<span class="unread-chat-attach">${message.attachment.kind==="pdf"?"📄":"📷"}</span>`:""}${escapeHtml(message.text)}</p><time>${escapeHtml(when(message.createdAt))}</time></div>`).join("")}</div>
+          <div class="unread-chat-actions"><button type="button" class="secondary-button" data-unread-read="${escapeHtml(group.senderId)}">Marcar como leído</button><button type="button" class="primary blue-button" data-unread-reply="${escapeHtml(group.senderId)}">Responder</button></div>
+        </article>`).join("")}</div>
+        <footer><small>Si lo dejas para más tarde, el aviso volverá a salir la próxima vez que entres.</small><button type="button" class="secondary-button" data-unread-later>Ver más tarde</button></footer>
+      </section>`;
+  };
+  render();document.body.append(shell);document.documentElement.classList.add("unread-chat-lock");
+  shell.querySelector(".unread-chat").focus({preventScroll:true});
+  const close=()=>{shell.remove();document.documentElement.classList.remove("unread-chat-lock");document.removeEventListener("keydown",keys,true)};
+  const keys=event=>{if(event.key==="Escape"){event.stopPropagation();close()}};
+  document.addEventListener("keydown",keys,true);
+  const markRead=async senderId=>{try{await apiJson("/api/chat/read",{method:"POST",body:JSON.stringify({withUserId:senderId})})}catch{}groups=groups.filter(group=>group.senderId!==senderId);refreshChatData(false)};
+  shell.addEventListener("click",async event=>{
+    if(event.target.closest("[data-unread-later]"))return close();
+    const read=event.target.closest("[data-unread-read]");
+    if(read){read.disabled=true;await markRead(read.dataset.unreadRead);if(!groups.length)return close();render();return}
+    const reply=event.target.closest("[data-unread-reply]");
+    if(reply){
+      const name=groups.find(group=>group.senderId===reply.dataset.unreadReply)?.senderName;close();
+      if(!document.querySelector("#chatPanel")?.classList.contains("open"))toggleWorkerChat();
+      if(name)renderConversation(name); // al abrir la conversación se marca como leída
+    }
+  });
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){unreadChatHiddenAt=Date.now();return}
+  if(unreadChatHiddenAt&&Date.now()-unreadChatHiddenAt>60000)showUnreadChatBanner();
+});
 createWorkerChat();
+setInterval(()=>{if(signedInUser&&!unreadChatBannerShown){unreadChatBannerShown=true;showUnreadChatBanner()}},2500);
 setInterval(()=>{if(signedInUser)refreshChatData()},10000);
 setInterval(()=>{if(signedInUser)loadSharedTasks()},15000);
 setInterval(()=>{if(signedInUser)refreshBillingData()},15000);

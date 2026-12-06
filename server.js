@@ -2,6 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+require("./public/numeros.js"); // importes siempre con punto de miles: 1.234,56 €
 const invoiceReader = require("./invoice-reader");
 
 const root = path.join(__dirname, "public");
@@ -260,6 +261,55 @@ function loadDeclarations() {
   catch { return {}; }
 }
 
+// Incidencias de la revisión automática del cierre anual → una tarea para el encargado del cliente que las engloba.
+// Se crea al haber incidencias pendientes, se actualiza con cada revisión y se da por finalizada cuando no queda ninguna.
+function syncAnnualReviewTask(year, clientKey, state, user) {
+  const run = Array.isArray(state.autoReviews) ? state.autoReviews[state.autoReviews.length - 1] : null;
+  const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done && !item.warning) })).filter(group => group.items.length);
+  const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
+  if (!clientIsLegalEntity(clientKey)) return purgeNonLegalAnnualTasks();
+  const tasks = loadCollection(tasksFile), index = tasks.findIndex(task => task.id === taskId), existing = tasks[index];
+  if (!pending && !existing) return;
+  const meta = loadMetadata().clients.find(item => (item.id || item.name) === clientKey || item.name === clientKey);
+  const clientName = meta?.name || clientKey;
+  const assigned = teamMember(meta?.manager) || teamMember(existing?.assignedId) || teamMember(user.id);
+  if (!assigned) return;
+  // Solo el encabezado: cierre anual y empresa (el detalle de las incidencias está en la revisión del cierre)
+  const description = `Cierres anuales ${year} · ${clientName}`;
+  const status = !pending ? "done" : existing?.status === "progress" ? "progress" : "pending";
+  if (existing && existing.description === description && existing.status === status && existing.assignedId === assigned.id) return;
+  const now = new Date(), due = new Date(now.getTime() + 15 * 864e5).toISOString().slice(0, 10);
+  const task = { ...(existing || { id: taskId, startDate: now.toISOString(), finalDate: due, creatorId: user.id }), client: clientName, assignedId: assigned.id, assigned: assigned.name, concept: "Cuentas Anuales", customConcept: `Incidencias del cierre anual ${year}`, description, status, sourceType: "annualAutoReview", sourceClientId: clientKey, sourceYear: Number(year), updatedAt: now.toISOString() };
+  if (index >= 0) tasks[index] = task; else tasks.push(task);
+  saveCollection(tasksFile, tasks);
+}
+
+// Cierres anuales solo para personas jurídicas: «Tipo de persona» del perfil del cliente; si falta, el NIF
+// (los de persona física empiezan por número o por X, Y, Z, K, L o M). Igual que en la tabla de la app.
+function clientIsLegalEntity(clientKey, clients = loadMetadata().clients) {
+  const meta = clients.find(item => (item.id || item.name) === clientKey || item.name === clientKey);
+  if (!meta) return true;
+  if (meta.personType === "juridica") return true;
+  if (meta.personType === "fisica") return false;
+  return /^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(String(meta.cif || "").toUpperCase().replace(/[^0-9A-Z]/g, ""));
+}
+const ANNUAL_TASK_TYPES = new Set(["annualAutoReview", "annualCorrection"]);
+// Quita las tareas del cierre anual (incidencias y correcciones) de los clientes que no son personas jurídicas
+function purgeNonLegalAnnualTasks() {
+  const clients = loadMetadata().clients, tasks = loadCollection(tasksFile);
+  const kept = tasks.filter(task => !ANNUAL_TASK_TYPES.has(task.sourceType) || clientIsLegalEntity(task.sourceClientId || task.client, clients));
+  if (kept.length !== tasks.length) saveCollection(tasksFile, kept);
+}
+try { purgeNonLegalAnnualTasks(); } catch {}
+
+// Tareas de incidencias creadas antes con todo el desglose: se dejan solo con el encabezado
+try {
+  const tasks = loadCollection(tasksFile); let changed = false;
+  for (const task of tasks) if (task.sourceType === "annualAutoReview" && /\n/.test(task.description || "")) { task.description = String(task.description).split("\n")[0]; changed = true; }
+  if (changed) saveCollection(tasksFile, tasks);
+} catch {}
+
 function requireUser(req, res) {
   const user = currentUser(req);
   if (!user) json(res, 401, { error: "La sesión ha caducado." });
@@ -464,6 +514,7 @@ reconcileUrgentSignatureTasks();
 setInterval(reconcileUrgentSignatureTasks, 60 * 60 * 1000).unref();
 
 const amcomta = require("./amcomta")({ dataDirectory });
+const boletines = require("./boletines")({ dataDirectory });
 const push = require("./push")({ dataDirectory, json, readJson, requireUser });
 const adminIds = (except) => loadUsers().filter(item => item.role === "admin" && item.id !== except).map(item => item.id);
 const preview = text => String(text || "").replace(/\s+/g, " ").trim().slice(0, 140);
@@ -539,6 +590,7 @@ const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, req
 const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
+const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties, loadDeclarations, loadMetadata });
 
 http.createServer((req, res) => {
   const requestPath = req.url.split("?")[0];
@@ -546,7 +598,7 @@ http.createServer((req, res) => {
   if (requestPath === "/api/changes" && req.method === "GET") { if (!requireUser(req, res)) return;return json(res, 200, changes); }
   // Escrituras que avisan a las demás pantallas abiertas (cuando terminan).
   if (["POST", "PUT", "DELETE"].includes(req.method)) {
-    const area = requestPath.startsWith("/api/presupuestos") || requestPath.startsWith("/api/p/") ? "presupuestos" : requestPath === "/api/libros" ? "libros" : requestPath.startsWith("/api/billing") && requestPath !== "/api/billing/read" ? "facturacion" : requestPath.startsWith("/api/metadata/") ? "clientes" : requestPath.startsWith("/api/contabilidad/") ? "contabilidad" : "";
+    const area = requestPath.startsWith("/api/presupuestos") || requestPath.startsWith("/api/p/") ? "presupuestos" : requestPath === "/api/libros" ? "libros" : requestPath.startsWith("/api/billing") && requestPath !== "/api/billing/read" ? "facturacion" : requestPath.startsWith("/api/metadata/") ? "clientes" : requestPath.startsWith("/api/contabilidad/") ? "contabilidad" : requestPath.startsWith("/api/cierres/") ? "cierres" : "";
     if (area) res.on("finish", () => { if (res.statusCode < 400) markChanged(area); });
   }
   if (requestPath.startsWith("/api/push/") && push.handle(req, res, requestPath)) return;
@@ -982,6 +1034,18 @@ http.createServer((req, res) => {
       if (changed) saveCollection(messagesFile, messages);return json(res, 200, { read: true });
     }).catch(() => json(res, 400, { error: "No se pudo marcar la conversación como leída." }));
   }
+  // Mensajes del chat interno sin leer, agrupados por remitente: la app los enseña en un aviso al entrar
+  if (requestPath === "/api/chat/unread" && req.method === "GET") {
+    const user = requireUser(req, res);if (!user) return;
+    const groups = new Map();
+    for (const message of loadCollection(messagesFile)) {
+      if (message.recipientId !== user.id || message.readAt || String(message.senderId).startsWith("client:")) continue;
+      const sender = teamMember(message.senderId);if (!sender) continue;
+      if (!groups.has(sender.id)) groups.set(sender.id, { senderId: sender.id, senderName: sender.name, messages: [] });
+      groups.get(sender.id).messages.push({ id: message.id, text: message.text, createdAt: message.createdAt, attachment: message.attachment ? { kind: message.attachment.kind, name: message.attachment.name } : null });
+    }
+    return json(res, 200, [...groups.values()].map(group => ({ ...group, messages: group.messages.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).slice(-20) })).sort((a, b) => String(b.messages.at(-1).createdAt).localeCompare(String(a.messages.at(-1).createdAt))));
+  }
   if (requestPath === "/api/chat/recent" && req.method === "GET") {
     const user = requireUser(req, res);if (!user) return;
     const latest = new Map();
@@ -1100,6 +1164,43 @@ http.createServer((req, res) => {
     saveCollection(billingReadsFile, reads);return json(res, 200, { read: true });
   }
 
+  // Cierres anuales compartidos por todo el despacho: { "2026": { "<cliente>": estado } } en DATA_DIR/cierres-anuales.json
+  // Revisión automática del cierre con la contabilidad real: un paso concreto (de momento, 0 = aplicación del resultado)
+  if (requestPath === "/api/cierres/revision" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200), step = Number(params.get("paso"));
+    if (!client || !cierreRevision.steps.includes(step)) return json(res, 400, { error: "Paso de revisión no disponible." });
+    return cierreRevision.review(step, client).then(result => json(res, 200, result)).catch(error => { console.error("Revisión del cierre:", error.message); json(res, 500, { error: "No se pudo revisar con la contabilidad." }); });
+  }
+  if (requestPath === "/api/cierres" || requestPath.startsWith("/api/cierres/")) {
+    const user = requireUser(req, res); if (!user) return;
+    const file = path.join(dataDirectory, "cierres-anuales.json");
+    const load = () => { try { const v = JSON.parse(fs.readFileSync(file, "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+    const save = data => { fs.mkdirSync(dataDirectory, { recursive: true }); const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); fs.renameSync(tmp, file); };
+    if (requestPath === "/api/cierres" && req.method === "GET") {
+      const year = String(new URL(req.url, "http://x").searchParams.get("year") || "");
+      if (!/^\d{4}$/.test(year)) return json(res, 400, { error: "Año no válido." });
+      return json(res, 200, load()[year] || {});
+    }
+    const match = requestPath.match(/^\/api\/cierres\/(\d{4})\/(.+)$/);
+    if (match && req.method === "PUT") {
+      const year = match[1], client = cleanText(decodeURIComponent(match[2]), 200);
+      if (!client) return json(res, 400, { error: "Cliente no válido." });
+      return readJson(req, 256 * 1024).then(state => {
+        if (!state || typeof state !== "object" || Array.isArray(state)) return json(res, 400, { error: "Datos no válidos." });
+        const data = load(); data[year] = data[year] || {};
+        const previous = data[year][client] || {};
+        // Una vez iniciado, el cierre no vuelve a quedar sin iniciar por un guardado de otra pantalla desactualizada
+        if (previous.started && !state.started) { state.started = true; state.startedDate = state.startedDate || previous.startedDate || ""; }
+        data[year][client] = { ...state, updatedAt: new Date().toISOString() };
+        save(data);
+        try { syncAnnualReviewTask(year, client, data[year][client], user); } catch (error) { console.error("Tarea de incidencias del cierre", error); }
+        return json(res, 200, data[year][client]);
+      }).catch(() => json(res, 400, { error: "No se pudo guardar el cierre." }));
+    }
+    return json(res, 404, { error: "No encontrado." });
+  }
+
   if (requestPath === "/api/inspections" && ["GET","POST"].includes(req.method)) {
     const user=requireUser(req,res);if(!user)return;
     const inspectionsFile=path.join(dataDirectory,"inspections.json");
@@ -1126,6 +1227,7 @@ http.createServer((req, res) => {
 
   if (requestPath === "/api/tasks" && req.method === "GET") {
     const user = requireUser(req, res);if (!user) return;
+    try { purgeNonLegalAnnualTasks(); } catch {} // si se ha cambiado el tipo de persona de un cliente
     const tasks = loadCollection(tasksFile);
     return json(res, 200, user.role === "admin" ? tasks : tasks.filter(task => task.assignedId === user.id));
   }
@@ -1141,6 +1243,8 @@ http.createServer((req, res) => {
       tasks.splice(index, 1);saveCollection(tasksFile, tasks);return json(res, 200, { deleted: true });
     }
     return readJson(req, 256 * 1024).then(task => {
+      // Una pantalla con datos antiguos no puede volver a crear la tarea del cierre de un cliente que no es persona jurídica
+      if (ANNUAL_TASK_TYPES.has(task.sourceType) && !clientIsLegalEntity(task.sourceClientId || task.client)) return json(res, 200, { ...task, id: taskId, discarded: true });
       const assigned = teamMember(task.assignedId || task.assigned);
       if (!assigned) return json(res, 400, { error: "Seleccione un encargado válido." });
       if (user.role !== "admin" && assigned.id !== user.id) return json(res, 403, { error: "No puede reasignar esta tarea." });
@@ -1263,6 +1367,16 @@ http.createServer((req, res) => {
     if (!requireUser(req, res)) return;
     return readJson(req).then(({ client, cuenta }) => { const record = amcomta.retryFicha(cleanText(client, 200), String(cuenta || "").replace(/\D/g, ""));return record ? json(res, 200, record) : json(res, 404, { error: "No encontrado." }); }).catch(() => json(res, 400, { error: "Petición no válida." }));
   }
+  if (requestPath === "/api/contabilidad/mayor" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200), cuenta = String(params.get("cuenta") || "").replace(/\D/g, "").slice(0, 14);
+    if (!client || !cuenta) return json(res, 400, { error: "Indica el cliente y la cuenta." });
+    return amcomta.mayor(client, cuenta).then(result => result ? json(res, 200, result) : json(res, 404, { error: "No hay base de AMCOMTA guardada de este cliente." })).catch(error => { console.error("Mayor:", error.message); json(res, 500, { error: "No se pudo leer el mayor de la base." }); });
+  }
+  if (requestPath === "/api/contabilidad/estado" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    try { return json(res, 200, amcomta.status()); } catch { return json(res, 200, {}); }
+  }
   if (requestPath === "/api/contabilidad/base" && ["GET", "POST", "DELETE"].includes(req.method)) {
     const user = requireUser(req, res);if (!user) return;
     const params = new URL(req.url, "http://localhost").searchParams;
@@ -1298,8 +1412,9 @@ http.createServer((req, res) => {
     });
   }
   if (req.url.split("?")[0] === "/api/news") {
+    // Novedades oficiales (BOE, BOJA, Ayuntamiento y Diputación de Jaén). La lectura de prensa (getNews) queda para «Noticias».
     const force = new URL(req.url, "http://localhost").searchParams.has("refresh");
-    return getNews(force).then(articles => {
+    return boletines.getNews(force).then(articles => {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(articles));
     }).catch(() => {
