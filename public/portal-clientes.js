@@ -20,12 +20,25 @@
   const registros = () => { try { return clientPortalAccessRecords(); } catch { return {}; } };
 
   // Estado real desde el servidor → los registros que pinta la tabla.
-  let sincronizando = false, ultimo = 0;
+  let sincronizando = false, ultimo = 0, bloqueos = new Map();
+  // Aviso en la fila del cliente bloqueado por intentos fallidos, con botón para desbloquearlo.
+  function marcarBloqueos() {
+    document.querySelectorAll("[data-invite-client]").forEach(b => {
+      const nombre = b.dataset.inviteClient, hasta = bloqueos.get(nombre), celda = b.parentElement, previo = celda?.querySelector(".pc-intentos");
+      if (!hasta || hasta < Date.now()) { previo?.remove(); return; }
+      if (previo) return;
+      const d = document.createElement("div"); d.className = "pc-intentos";
+      d.style.cssText = "margin-top:6px;font-size:12px;color:#b42318;display:flex;gap:6px;align-items:center;flex-wrap:wrap";
+      d.innerHTML = `⚠ Bloqueado por intentos fallidos hasta las ${esc(new Date(hasta).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }))}<button type="button" data-unlock-client="${esc(nombre)}" style="border:1px solid #f1c4bf;background:#fff;color:#b42318;border-radius:999px;padding:3px 10px;font:600 12px inherit;cursor:pointer">Desbloquear</button>`;
+      celda.appendChild(d);
+    });
+  }
   async function sincronizar(forzar) {
     if (sincronizando || (!forzar && Date.now() - ultimo < 15000)) return;
     sincronizando = true; ultimo = Date.now();
     try {
       const { cuentas } = await api("/api/portal-clientes"), actuales = registros(), porCarpeta = new Map(cuentas.map(c => [c.carpeta, c]));
+      bloqueos = new Map(cuentas.filter(c => c.bloqueoIntentos).map(c => [c.carpeta, c.bloqueoIntentos]));
       let cambio = false;
       const nombres = [...document.querySelectorAll("[data-invite-client]")].map(b => b.dataset.inviteClient);
       for (const nombre of new Set([...nombres, ...porCarpeta.keys()])) {
@@ -34,12 +47,20 @@
         if (Object.entries(nuevo).some(([k, v]) => (r[k] || "") !== (v || ""))) { setPortalAccess(nombre, nuevo); cambio = true; }
       }
       if (cambio) renderClientUsers();
+      marcarBloqueos();
     } catch (e) { console.warn("Usuarios clientes:", e.message); }
     sincronizando = false;
   }
-  new MutationObserver(() => { if (document.querySelector("[data-invite-client]")) sincronizar(false); }).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver(() => { if (document.querySelector("[data-invite-client]")) { sincronizar(false); if (bloqueos.size && !document.querySelector(".pc-intentos")) marcarBloqueos(); } }).observe(document.documentElement, { childList: true, subtree: true });
 
   document.addEventListener("click", async ev => {
+    const des = ev.target.closest?.("[data-unlock-client]");
+    if (des) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      try { await api("/api/portal-clientes/desbloquear-intentos", { cliente: des.dataset.unlockClient }); bloqueos.delete(des.dataset.unlockClient); des.closest(".pc-intentos")?.remove(); aviso("Desbloqueado", "Ya puede volver a intentar entrar con su contraseña."); }
+      catch (e) { aviso("No se pudo desbloquear", esc(e.message)); }
+      return;
+    }
     const inv = ev.target.closest?.("[data-invite-client]"), blo = ev.target.closest?.("[data-block-client]");
     if (!inv && !blo) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
