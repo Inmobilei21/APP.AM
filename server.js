@@ -2,6 +2,7 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+require("./public/numeros.js"); // importes siempre con punto de miles: 1.234,56 €
 const invoiceReader = require("./invoice-reader");
 
 const root = path.join(__dirname, "public");
@@ -258,6 +259,30 @@ const DECLARATION_KEY = /^app-am-declaration-[^\n]{1,300}$/;
 function loadDeclarations() {
   try { const saved = JSON.parse(fs.readFileSync(declarationsFile, "utf8")); return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {}; }
   catch { return {}; }
+}
+
+// Incidencias de la revisión automática del cierre anual → una tarea para el encargado del cliente que las engloba.
+// Se crea al haber incidencias pendientes, se actualiza con cada revisión y se da por finalizada cuando no queda ninguna.
+function syncAnnualReviewTask(year, clientKey, state, user) {
+  const run = Array.isArray(state.autoReviews) ? state.autoReviews[state.autoReviews.length - 1] : null;
+  const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done) })).filter(group => group.items.length);
+  const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
+  const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
+  const tasks = loadCollection(tasksFile), index = tasks.findIndex(task => task.id === taskId), existing = tasks[index];
+  if (!pending && !existing) return;
+  const meta = loadMetadata().clients.find(item => (item.id || item.name) === clientKey || item.name === clientKey);
+  const clientName = meta?.name || clientKey;
+  const assigned = teamMember(meta?.manager) || teamMember(existing?.assignedId) || teamMember(user.id);
+  if (!assigned) return;
+  const description = pending
+    ? `Cierres anuales ${year} · ${clientName}\nIncidencias pendientes de la revisión automática: ${pending}\n\n` + groups.map(group => `${group.task}\n` + group.items.map(item => `  • ${cleanText(item.text, 200)}${item.where ? ` (${cleanText(item.where, 200)})` : ""}`).join("\n")).join("\n\n")
+    : `Cierres anuales ${year} · ${clientName}\nTodas las incidencias de la revisión automática están corregidas.`;
+  const status = !pending ? "done" : existing?.status === "progress" ? "progress" : "pending";
+  if (existing && existing.description === description && existing.status === status && existing.assignedId === assigned.id) return;
+  const now = new Date(), due = new Date(now.getTime() + 15 * 864e5).toISOString().slice(0, 10);
+  const task = { ...(existing || { id: taskId, startDate: now.toISOString(), finalDate: due, creatorId: user.id }), client: clientName, assignedId: assigned.id, assigned: assigned.name, concept: "Cuentas Anuales", customConcept: `Incidencias del cierre anual ${year}`, description, status, sourceType: "annualAutoReview", sourceClientId: clientKey, sourceYear: Number(year), updatedAt: now.toISOString() };
+  if (index >= 0) tasks[index] = task; else tasks.push(task);
+  saveCollection(tasksFile, tasks);
 }
 
 function requireUser(req, res) {
@@ -1102,7 +1127,7 @@ http.createServer((req, res) => {
 
   // Cierres anuales compartidos por todo el despacho: { "2026": { "<cliente>": estado } } en DATA_DIR/cierres-anuales.json
   if (requestPath === "/api/cierres" || requestPath.startsWith("/api/cierres/")) {
-    if (!requireUser(req, res)) return;
+    const user = requireUser(req, res); if (!user) return;
     const file = path.join(dataDirectory, "cierres-anuales.json");
     const load = () => { try { const v = JSON.parse(fs.readFileSync(file, "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
     const save = data => { fs.mkdirSync(dataDirectory, { recursive: true }); const tmp = file + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); fs.renameSync(tmp, file); };
@@ -1122,7 +1147,9 @@ http.createServer((req, res) => {
         // Una vez iniciado, el cierre no vuelve a quedar sin iniciar por un guardado de otra pantalla desactualizada
         if (previous.started && !state.started) { state.started = true; state.startedDate = state.startedDate || previous.startedDate || ""; }
         data[year][client] = { ...state, updatedAt: new Date().toISOString() };
-        save(data); return json(res, 200, data[year][client]);
+        save(data);
+        try { syncAnnualReviewTask(year, client, data[year][client], user); } catch (error) { console.error("Tarea de incidencias del cierre", error); }
+        return json(res, 200, data[year][client]);
       }).catch(() => json(res, 400, { error: "No se pudo guardar el cierre." }));
     }
     return json(res, 404, { error: "No encontrado." });

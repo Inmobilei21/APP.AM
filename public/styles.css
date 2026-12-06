@@ -6806,3 +6806,11 @@ html.annual-auto-lock,html.annual-auto-lock body{overflow:hidden!important;overs
 .annual-auto-comment button{position:absolute;top:7px;right:8px;border:0;background:transparent;color:var(--blue);font:inherit;font-size:11px;font-weight:800;cursor:pointer}
 .annual-auto-comment p{padding-right:44px}
 .annual-auto-detail li .annual-auto-comment-form label{display:grid;flex:none;gap:5px;cursor:default}
+.annual-auto-edit-btn{height:26px;padding:0 9px;border:1px solid #cfd7ea;border-radius:8px;background:#fff;color:var(--blue);font:inherit;font-size:11px;font-weight:800;cursor:pointer}
+.annual-auto-edit-btn:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
+.annual-auto-detail li input:disabled{cursor:not-allowed;opacity:1}
+.annual-auto-detail li.fixed label{cursor:default}
+.annual-auto-comment-form .annual-auto-unfix{margin-right:auto;height:32px;padding:0 12px;border:1px solid #f0c9c4;border-radius:9px;background:#fff;color:#b42318;font:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+.annual-auto-comment-form .annual-auto-unfix:hover{background:#fff4f2}
+.annual-auto-fixed-box{width:16px;height:16px;margin-top:1px;flex:0 0 16px;border-radius:4px;background:#12a150;color:#fff;display:grid;place-items:center}
+.annual-auto-fixed-box svg{width:11px;height:11px}

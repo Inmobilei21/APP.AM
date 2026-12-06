@@ -1878,7 +1878,7 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
 function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){
   try{localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}catch{}
   if(annualClosingServer[year])annualClosingServer[year][clientId]=JSON.parse(JSON.stringify(state));
-  apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(state)}).catch(()=>{
+  apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(state)}).then(()=>{if(state.autoReviews?.length&&typeof loadSharedTasks==="function")loadSharedTasks()}).catch(()=>{
     appConfirm({title:"No se pudo guardar el cierre",message:"El cambio no ha llegado al servidor y tus compañeros no lo verán. Revisa la conexión y vuelve a hacerlo.",alertOnly:true});
   });
 }
@@ -1888,6 +1888,7 @@ window.addEventListener("app-am-changes",async event=>{
   const year=new Date().getFullYear();
   if(!annualClosingServer[year]&&!document.querySelector("#annualClosingRows"))return;
   await loadAnnualClosings(year,true);
+  if(typeof loadSharedTasks==="function")loadSharedTasks(); // la tarea de incidencias del encargado
   document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>updateAnnualClosingTableRow(row.dataset.annualClient,annualClosingState(row.dataset.annualClient,year)));
   const modal=document.querySelector("#annualClosingModal.open");
   if(modal&&!modal.contains(document.activeElement?.closest?.("input[type=text],textarea,select"))&&!document.querySelector("#reviewCorrectionForm:not([hidden])")){
@@ -2053,9 +2054,13 @@ function annualAutoItemHtml(panel,task,index,mode,result,editable){
     detail=!total?`<div class="annual-auto-detail ok"><span>${ANNUAL_ICON_CHECK}</span><p><strong>Este proceso está correcto</strong><small>No se ha encontrado ninguna incidencia en esta revisión.</small></p></div>`
       :`<div class="annual-auto-detail"><ul>${result.incidents.map(item=>{
         const key=`${index}:${item.id}`,writing=editable&&panel.commenting===key,showing=!writing&&item.comment&&panel.comments.has(key);
-        const comment=writing?`<div class="annual-auto-comment-form"><label>Comentario sobre la corrección<textarea data-auto-comment-text rows="3" maxlength="600" placeholder="Ej.: es el saldo de una factura del 30 de diciembre que aún no se ha pagado.">${escapeHtml(item.comment||"")}</textarea></label><div><button type="button" class="secondary-button" data-auto-comment-skip>${item.comment?"Cancelar":"Sin comentario"}</button><button type="button" class="primary blue-button" data-auto-comment-save="${escapeHtml(key)}">Guardar comentario</button></div></div>`
-          :showing?`<div class="annual-auto-comment"><p>${escapeHtml(item.comment)}</p><small>${escapeHtml(item.commentBy||"")}${item.commentAt?` · ${annualDateTime(item.commentAt)}`:""}</small>${editable?`<button type="button" data-auto-comment-edit="${escapeHtml(key)}">Editar</button>`:""}</div>`:"";
-        return `<li class="${item.done?"fixed":""}"><label>${editable?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}" ${item.done?"checked":""}>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`}<span><strong>${escapeHtml(item.text)}</strong><small>${escapeHtml(item.where||"")}</small></span></label><span class="annual-auto-incident-tags">${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?"<em>Corregida</em>":""}</span>${comment}</li>`;
+        const isNew=writing&&panel.commentingNew;
+        const comment=writing?`<div class="annual-auto-comment-form"><label>Comentario sobre la corrección<textarea data-auto-comment-text rows="3" maxlength="600" placeholder="Ej.: es el saldo de una factura del 30 de diciembre que aún no se ha pagado.">${escapeHtml(item.comment||"")}</textarea></label><div>${isNew?"":`<button type="button" class="annual-auto-unfix" data-auto-unfix="${escapeHtml(key)}">Marcar como pendiente</button>`}<button type="button" class="secondary-button" data-auto-comment-skip>${isNew?"Sin comentario":"Cancelar"}</button><button type="button" class="primary blue-button" data-auto-comment-save="${escapeHtml(key)}">${isNew?"Guardar comentario":"Guardar cambios"}</button></div></div>`
+          :showing?`<div class="annual-auto-comment"><p>${escapeHtml(item.comment)}</p><small>${escapeHtml(item.commentBy||"")}${item.commentAt?` · ${annualDateTime(item.commentAt)}`:""}</small></div>`:"";
+        // Una vez corregida queda bloqueada: para cambiarla hay que pulsar «Editar» y confirmar
+        const box=editable&&!item.done?`<input type="checkbox" data-auto-fix="${index}" value="${escapeHtml(item.id)}">`:editable?`<span class="annual-auto-fixed-box" title="Corregida · pulsa «Editar» para modificarla">${ANNUAL_ICON_CHECK}</span>`:`<i class="annual-auto-bullet" aria-hidden="true"></i>`;
+        const edit=editable&&item.done&&!writing?`<button type="button" class="annual-auto-edit-btn" data-auto-comment-edit="${escapeHtml(key)}">Editar</button>`:"";
+        return `<li class="${item.done?"fixed":""}"><label>${box}<span><strong>${escapeHtml(item.text)}</strong><small>${escapeHtml(item.where||"")}</small></span></label><span class="annual-auto-incident-tags">${edit}${item.comment?`<button type="button" class="annual-auto-comment-btn${showing?" on":""}" data-auto-comment-toggle="${escapeHtml(key)}" title="Ver comentario" aria-label="Ver comentario"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></button>`:""}${item.done?"<em>Corregida</em>":""}</span>${comment}</li>`;
       }).join("")}</ul>
         ${editable?`<div class="annual-auto-detail-actions"><small>${pending?"Corrige en la contabilidad, marca las incidencias corregidas y vuelve a revisar este proceso.":"Todas marcadas como corregidas. Vuelve a revisar para confirmarlo."}</small><button type="button" data-auto-recheck="${index}">↻ Volver a revisar</button></div>`:""}</div>`;
   }
@@ -2170,8 +2175,19 @@ function openAnnualAutoReview(client,{run=false}={}){
       const showComment=target.closest("[data-auto-comment-toggle]");
       if(showComment){const key=showComment.dataset.autoCommentToggle;panel.comments.has(key)?panel.comments.delete(key):panel.comments.add(key);return renderAnnualAutoPanel(panel)}
       const editComment=target.closest("[data-auto-comment-edit]");
-      if(editComment){panel.commenting=editComment.dataset.autoCommentEdit;renderAnnualAutoPanel(panel);return shell.querySelector("[data-auto-comment-text]")?.focus()}
+      if(editComment){panel.commenting=editComment.dataset.autoCommentEdit;panel.commentingNew=false;renderAnnualAutoPanel(panel);return shell.querySelector("[data-auto-comment-text]")?.focus()}
       if(target.closest("[data-auto-comment-skip]")){panel.commenting=null;return renderAnnualAutoPanel(panel)}
+      const unfix=target.closest("[data-auto-unfix]");
+      if(unfix){
+        const key=unfix.dataset.autoUnfix;
+        appConfirm({eyebrow:"INCIDENCIA CORREGIDA",title:"¿Marcar como pendiente?",message:"La incidencia volverá a contar como pendiente y se quitará su comentario.",ok:"Marcar como pendiente",danger:true}).then(ok=>{
+          if(!ok)return;
+          const {state,item}=findIncident(key);
+          if(item){item.done=false;delete item.comment;delete item.commentBy;delete item.commentAt;saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state)}
+          panel.commenting=null;panel.comments.delete(key);renderAnnualAutoPanel(panel);
+        });
+        return;
+      }
       const saveComment=target.closest("[data-auto-comment-save]");
       if(saveComment){
         const key=saveComment.dataset.autoCommentSave,text=shell.querySelector("[data-auto-comment-text]")?.value.trim()||"",{state,item}=findIncident(key);
@@ -2196,7 +2212,7 @@ function openAnnualAutoReview(client,{run=false}={}){
         const i=Number(fix.dataset.autoFix),state=annualClosingState(clientId,year),last=(state.autoReviews||[]).at(-1),item=last?.results?.[i]?.incidents?.find(entry=>entry.id===fix.value);
         if(item){item.done=fix.checked;saveAnnualClosingState(clientId,state,year);updateAnnualClosingTableRow(clientId,state)}
         // Al marcarla como corregida a mano se abre el recuadro para explicar la corrección
-        panel.commenting=fix.checked&&item?`${i}:${item.id}`:null;
+        panel.commenting=fix.checked&&item?`${i}:${item.id}`:null;panel.commentingNew=true;
         renderAnnualAutoPanel(panel);
         if(panel.commenting){const box=shell.querySelector("[data-auto-comment-text]");box?.focus();box?.closest("li")?.scrollIntoView({block:"nearest",behavior:"smooth"})}
         return;
