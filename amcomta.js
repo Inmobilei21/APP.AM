@@ -277,7 +277,11 @@ module.exports = function ({ dataDirectory }) {
     // lo movido en el ejercicio (sin apertura, regularización ni cierre) y los asientos que tocan la 129 (aplicación del
     // resultado del ejercicio anterior). Importes con signo: positivo = saldo deudor, negativo = saldo acreedor.
     // También bancos (57) y proveedores, acreedores y clientes (40 a 43) para la conciliación y los saldos pendientes
-    const EQUITY = /^(10|11|12|526|557|57|40|41|42|43)/;
+    // y subvenciones (13), préstamos (17), inmovilizado (20, 21) y amortización acumulada (28) para los asientos de cierre
+    const EQUITY = /^(10|11|12|13|17|20|21|28|526|557|57|40|41|42|43)/;
+    // Asientos de diciembre con estas cuentas: periodificación de préstamos (17 → 52), amortización (68 / 28) e
+    // imputación de subvenciones (130-132 → 746)
+    const CLOSING = /^(17|52|68|28|13[0-2]|746|479)/;
     const equityEntries = new Map();
     for (const row of rows("Movimientos", ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"])) {
       const code = text(row.Cuenta), fecha = isoDay(row.Fecha);if (!fecha) continue;
@@ -289,7 +293,15 @@ module.exports = function ({ dataDirectory }) {
       if (/CIERRE/i.test(concepto)) entry.cierre = true;
       if (/REGULARIZ/i.test(concepto)) entry.regularizacion = true;
       if (/^[67]/.test(code)) entry.pyg = true;
-      if (EQUITY.test(code) && code.length === digits) { const amount = money(row, "Importe Euro", "Importe"), debit = isTrue(row.Debe) || row.Debe === true;entry.lines.push({ cuenta: code, importe: Math.round((debit ? amount : -amount) * 100) / 100 }); }
+      if (code.length !== digits) continue;
+      const signed = () => { const amount = money(row, "Importe Euro", "Importe"), debit = isTrue(row.Debe) || row.Debe === true;return Math.round((debit ? amount : -amount) * 100) / 100; };
+      if (EQUITY.test(code)) entry.lines.push({ cuenta: code, importe: signed() });
+      if (CLOSING.test(code) && fecha.slice(5, 7) === "12") (entry.closing ||= []).push({ cuenta: code, importe: signed() });
+    }
+    const diciembre = [];
+    for (const entry of equityEntries.values()) {
+      if (!entry.closing?.length || entry.asiento === "0" || entry.apertura || entry.cierre || entry.regularizacion || (entry.pyg && entry.lines.some(line => line.cuenta.startsWith("129")))) continue;
+      diciembre.push({ fecha: entry.fecha, asiento: entry.asiento, concepto: entry.concepto, lineas: entry.closing });
     }
     const equity = new Map(), aplicacion = [];
     for (const entry of equityEntries.values()) {
@@ -301,13 +313,13 @@ module.exports = function ({ dataDirectory }) {
       }
       if (tipo === "movimientos" && entry.lines.some(line => line.cuenta.startsWith("129"))) aplicacion.push({ fecha: entry.fecha, asiento: entry.asiento, concepto: entry.concepto, lineas: entry.lines.map(line => ({ ...line, nombre: accountNames.get(line.cuenta) || "" })) });
     }
-    const patrimonio = { cuentas: [...equity.values()].sort((a, b) => a.cuenta.localeCompare(b.cuenta)), aplicacion: aplicacion.sort((a, b) => a.fecha.localeCompare(b.fecha)) };
+    const patrimonio = { cuentas: [...equity.values()].sort((a, b) => a.cuenta.localeCompare(b.cuenta)), aplicacion: aplicacion.sort((a, b) => a.fecha.localeCompare(b.fecha)), diciembre: diciembre.sort((a, b) => a.fecha.localeCompare(b.fecha)) };
     return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio };
   }
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 12;
+  const VERSION = 13;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")

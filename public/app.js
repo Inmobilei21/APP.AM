@@ -2100,7 +2100,7 @@ async function simulateAnnualReviewTask(taskIndex,previous){
   return Math.random()<.35?annualInventIncidents(taskIndex,1+Math.floor(Math.random()*4)):[];
 }
 // Pasos que ya se revisan con la contabilidad real (el resto sigue simulado). Devuelve { incidents, info }.
-const ANNUAL_REAL_STEPS=new Set([0,1,2,3]);
+const ANNUAL_REAL_STEPS=new Set([0,1,2,3,4,5,6]);
 // Aclaraciones de algunos pasos (icono «i» junto al encabezado)
 const ANNUAL_STEP_NOTES={3:"Ahora mismo solo se revisan las cuentas de 4000000000 a 4399999999 (proveedores, acreedores y clientes)."};
 async function annualReviewStep(taskIndex,previous,panel){

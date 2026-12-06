@@ -204,6 +204,62 @@ module.exports = function cierreRevision({ amcomta, davRequest, parseDavEntries,
     return { incidents, info };
   }
 
-  const STEPS = { 0: aplicacionResultado, 1: facturasEmitidas, 2: bancos, 3: saldosPendientes };
+  // ---------- Asientos de cierre a 31/12 (pasos 4, 5 y 6)
+  // Busca en los asientos de diciembre los que cargan unas cuentas y abonan otras. Devuelve los del 31/12 y los del resto del mes.
+  function closingEntries(b, debit, credit) {
+    const list = (b.record.patrimonio.diciembre || []).filter(e => e.lineas.some(l => debit.test(l.cuenta) && l.importe > 0) && e.lineas.some(l => credit.test(l.cuenta) && l.importe < 0));
+    const amount = e => r2(e.lineas.filter(l => debit.test(l.cuenta) && l.importe > 0).reduce((s, l) => s + l.importe, 0));
+    const at31 = list.filter(e => e.fecha === `${b.ej}-12-31`);
+    return { at31, others: list.filter(e => e.fecha !== `${b.ej}-12-31`), amount, total: r2(list.reduce((s, e) => s + amount(e), 0)) };
+  }
+  const describe = (entries, amount) => entries.map(e => `${day(e.fecha)} (asiento ${e.asiento}${e.concepto ? ` · ${e.concepto}` : ""}): ${eur(amount(e))}`).join(" · ");
+
+  // Paso 4 · Periodificación de préstamos: a 31/12, la parte de la 170 que vence el año siguiente pasa a la 520
+  async function periodificacion(client) {
+    const b = await base(client); if (b.error) return b.error;
+    const { ej, cuentas, saldo } = b, incidents = [], info = [b.header];
+    const largo = cuentas.filter(c => c.cuenta.startsWith("170")), saldo170 = r2(-largo.reduce((s, c) => s + saldo(c), 0));
+    const saldo520 = r2(-cuentas.filter(c => c.cuenta.startsWith("520")).reduce((s, c) => s + saldo(c), 0));
+    const found = closingEntries(b, /^170/, /^52/);
+    if (Math.abs(saldo170) < 0.01 && !found.at31.length && !found.others.length) { info.push(`La cuenta 170 no tiene saldo en ${ej}: no hay préstamos a largo plazo que periodificar.`); return { incidents, info }; }
+    info.push(`Préstamos a largo plazo (170): ${eur(saldo170)} · deudas a corto plazo (520): ${eur(saldo520)}.`);
+    if (found.at31.length) info.push(`Periodificación a 31/12/${ej}: ${describe(found.at31, found.amount)}.`);
+    else if (found.others.length) incidents.push({ id: "periodificacion-fecha", text: `El asiento de periodificación del préstamo no está a 31/12/${ej}`, where: `Hecho el ${describe(found.others, found.amount)}`, warning: true });
+    else incidents.push({ id: "periodificacion", text: `No hay asiento de periodificación del préstamo a 31/12/${ej}`, where: `Cuenta 170 · saldo a largo plazo: ${eur(saldo170)} · hay que reclasificar a la 520 la parte que vence en ${ej + 1} (según el cuadro de amortización del préstamo)` });
+    for (const c of largo.filter(c => saldo(c) > 0.01)) incidents.push({ id: `170-deudor-${c.cuenta}`, text: "Préstamo a largo plazo con saldo deudor", where: `${c.cuenta}${c.nombre ? ` · ${c.nombre}` : ""} · ${eur(saldo(c))}: se ha reclasificado o pagado de más` });
+    return { incidents, info };
+  }
+
+  // Paso 5 · Dotación de amortización: asiento de amortización al cierre (cargo en 68, abono en 28)
+  async function amortizacion(client) {
+    const b = await base(client); if (b.error) return b.error;
+    const { ej, cuentas, saldo } = b, incidents = [], info = [b.header];
+    const inmovilizado = r2(cuentas.filter(c => /^2[01]/.test(c.cuenta) && !c.cuenta.startsWith("210")).reduce((s, c) => s + saldo(c), 0));
+    const acumulada = r2(-cuentas.filter(c => c.cuenta.startsWith("28")).reduce((s, c) => s + saldo(c), 0));
+    const found = closingEntries(b, /^68/, /^28/);
+    if (inmovilizado < 0.01 && !found.at31.length && !found.others.length) { info.push(`No hay inmovilizado amortizable (20 y 21, sin terrenos) en ${ej}.`); return { incidents, info }; }
+    info.push(`Inmovilizado amortizable: ${eur(inmovilizado)} · amortización acumulada (28): ${eur(acumulada)}${inmovilizado > 0.01 ? ` (${Math.min(100, acumulada / inmovilizado * 100).toFixed(2).replace(".", ",")} %)` : ""}.`);
+    if (found.at31.length) info.push(`Amortización a 31/12/${ej}: ${describe(found.at31, found.amount)}.`);
+    else if (found.others.length) info.push(`Amortización registrada en diciembre: ${describe(found.others, found.amount)}.`);
+    else if (acumulada >= inmovilizado - 0.01) info.push("El inmovilizado está totalmente amortizado: no hace falta dotar más amortización.");
+    else incidents.push({ id: "amortizacion", text: `No hay asiento de amortización al cierre de ${ej}`, where: `Inmovilizado amortizable: ${eur(inmovilizado)} · amortización acumulada: ${eur(acumulada)} · falta el asiento de 31/12 (cargo en 68 y abono en 28)` });
+    return { incidents, info };
+  }
+
+  // Paso 6 · Imputación de subvenciones: al cierre, la parte del año de las 130/131/132 pasa a resultados (746)
+  async function subvenciones(client) {
+    const b = await base(client); if (b.error) return b.error;
+    const { ej, cuentas, saldo } = b, incidents = [], info = [b.header];
+    const subv = cuentas.filter(c => /^13[0-2]/.test(c.cuenta)), total = r2(-subv.reduce((s, c) => s + saldo(c), 0));
+    const found = closingEntries(b, /^13[0-2]/, /^746/);
+    if (Math.abs(total) < 0.01 && !found.at31.length && !found.others.length) { info.push(`Las cuentas 130, 131 y 132 no tienen saldo en ${ej}: no hay subvenciones que imputar.`); return { incidents, info }; }
+    info.push(`Subvenciones, donaciones y legados (130/131/132): ${eur(total)}${subv.length ? ` · ${subv.filter(c => Math.abs(saldo(c)) >= 0.01).map(c => `${c.cuenta}${c.nombre ? ` ${c.nombre}` : ""} ${eur(Math.abs(saldo(c)))}`).join(" · ")}` : ""}.`);
+    if (found.at31.length) info.push(`Imputación a resultados a 31/12/${ej}: ${describe(found.at31, found.amount)}.`);
+    else if (found.others.length) incidents.push({ id: "subvenciones-fecha", text: `La imputación de subvenciones no está a 31/12/${ej}`, where: `Hecha el ${describe(found.others, found.amount)}`, warning: true });
+    else incidents.push({ id: "subvenciones", text: `No hay asiento de imputación de subvenciones a resultados al cierre de ${ej}`, where: `Cuentas 130/131/132 · saldo: ${eur(total)} · falta el asiento de 31/12 (cargo en 130/131/132 y abono en 746) por la parte que corresponde al año` });
+    return { incidents, info };
+  }
+
+  const STEPS = { 0: aplicacionResultado, 1: facturasEmitidas, 2: bancos, 3: saldosPendientes, 4: periodificacion, 5: amortizacion, 6: subvenciones };
   return { review: (step, client) => (STEPS[step] ? STEPS[step](client) : null), steps: Object.keys(STEPS).map(Number) };
 };
