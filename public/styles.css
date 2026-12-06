@@ -6903,3 +6903,18 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .annual-accounting-alert.missing{background:#d92d20;box-shadow:0 3px 8px rgba(217,45,32,.3)}
 .annual-accounting-alert.stale{background:#f08a00;box-shadow:0 3px 8px rgba(240,138,0,.3)}
 .annual-accounting-alert:hover{transform:scale(1.1)}
+
+/* Revisión del cierre con la contabilidad real: avisos, detalle de lo comprobado y etiqueta */
+.annual-auto-warnings{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;background:#fff4e5;color:#c25e00;font-size:13px;font-weight:900}
+.annual-auto-warnings small{font-size:10.5px;font-weight:800}
+.annual-auto-detail li.warning{border-color:#f8d9b0;background:#fffaf2}
+.annual-auto-detail li.warning strong{color:#8a4b00}
+.annual-auto-detail li.warning small{color:#9a6b3a}
+.annual-auto-detail li.warning .annual-auto-bullet{background:#f08a00}
+.annual-auto-detail li.warning em{color:#c25e00;background:#fff0db}
+.annual-auto-info{list-style:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#f3f6fc;border:1px solid #e1e7f3;display:grid;gap:5px}
+.annual-auto-info li{position:relative;padding-left:14px;font-size:12px;color:#3d4a63;line-height:1.4}
+.annual-auto-info li::before{content:"";position:absolute;left:2px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
+.annual-auto-detail-info{padding-top:0}
+.annual-auto-real{display:inline-block;margin-left:8px;padding:2px 7px;border-radius:999px;background:#e8f6ee;color:#087443;font-size:9.5px;font-weight:900;letter-spacing:.03em;text-transform:uppercase;vertical-align:middle}
+.annual-auto-detail .annual-auto-info li{display:block;border:0;border-radius:0;background:none;padding:0 0 0 14px;justify-content:initial}

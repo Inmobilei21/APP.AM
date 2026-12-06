@@ -265,7 +265,7 @@ function loadDeclarations() {
 // Se crea al haber incidencias pendientes, se actualiza con cada revisión y se da por finalizada cuando no queda ninguna.
 function syncAnnualReviewTask(year, clientKey, state, user) {
   const run = Array.isArray(state.autoReviews) ? state.autoReviews[state.autoReviews.length - 1] : null;
-  const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done) })).filter(group => group.items.length);
+  const groups = (run?.results || []).map(result => ({ task: cleanText(result.task, 160), items: (result.incidents || []).filter(item => item && !item.done && !item.warning) })).filter(group => group.items.length);
   const pending = groups.reduce((sum, group) => sum + group.items.length, 0);
   const taskId = `annual-review-${year}-${String(clientKey).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100)}`;
   if (!clientIsLegalEntity(clientKey)) return purgeNonLegalAnnualTasks();
@@ -590,6 +590,7 @@ const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, req
 const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
+const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties });
 
 http.createServer((req, res) => {
   const requestPath = req.url.split("?")[0];
@@ -1164,6 +1165,13 @@ http.createServer((req, res) => {
   }
 
   // Cierres anuales compartidos por todo el despacho: { "2026": { "<cliente>": estado } } en DATA_DIR/cierres-anuales.json
+  // Revisión automática del cierre con la contabilidad real: un paso concreto (de momento, 0 = aplicación del resultado)
+  if (requestPath === "/api/cierres/revision" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200), step = Number(params.get("paso"));
+    if (!client || !cierreRevision.steps.includes(step)) return json(res, 400, { error: "Paso de revisión no disponible." });
+    return cierreRevision.review(step, client).then(result => json(res, 200, result)).catch(error => { console.error("Revisión del cierre:", error.message); json(res, 500, { error: "No se pudo revisar con la contabilidad." }); });
+  }
   if (requestPath === "/api/cierres" || requestPath.startsWith("/api/cierres/")) {
     const user = requireUser(req, res); if (!user) return;
     const file = path.join(dataDirectory, "cierres-anuales.json");
