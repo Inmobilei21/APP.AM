@@ -490,6 +490,7 @@ reconcileUrgentSignatureTasks();
 setInterval(reconcileUrgentSignatureTasks, 60 * 60 * 1000).unref();
 
 const amcomta = require("./amcomta")({ dataDirectory });
+const boletines = require("./boletines")({ dataDirectory });
 const push = require("./push")({ dataDirectory, json, readJson, requireUser });
 const adminIds = (except) => loadUsers().filter(item => item.role === "admin" && item.id !== except).map(item => item.id);
 const preview = text => String(text || "").replace(/\s+/g, " ").trim().slice(0, 140);
@@ -1354,8 +1355,9 @@ http.createServer((req, res) => {
     });
   }
   if (req.url.split("?")[0] === "/api/news") {
+    // Novedades oficiales (BOE, BOJA, Ayuntamiento y Diputación de Jaén). La lectura de prensa (getNews) queda para «Noticias».
     const force = new URL(req.url, "http://localhost").searchParams.has("refresh");
-    return getNews(force).then(articles => {
+    return boletines.getNews(force).then(articles => {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(articles));
     }).catch(() => {

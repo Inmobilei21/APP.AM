@@ -1349,7 +1349,17 @@ async function homeContactCount(){
 let homeNewsArticles=[];
 let activeHomeNewsTopic="Todas";
 const homeNewsFallbackImages={AEAT:"https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&w=900&q=75",IVA:"https://images.unsplash.com/photo-1554224154-26032ffc0d07?auto=format&fit=crop&w=900&q=75",IRPF:"https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=900&q=75","Contabilidad e ICAC":"https://images.unsplash.com/photo-1450101499163-c8848c66ca85?auto=format&fit=crop&w=900&q=75","Normativa fiscal":"https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=900&q=75"};
+// Novedades de boletines oficiales: en lugar de foto, una cabecera con el boletín, el ámbito y el tipo de disposición
+function homeBulletinMarkup(article){
+  const date=article.date?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"short",year:"numeric"}).format(new Date(`${article.date}T12:00:00`)):"";
+  const where=article.bulletin==="Jaén"?article.source:article.bulletin==="BOE"?"Boletín Oficial del Estado":"Boletín Oficial de la Junta de Andalucía";
+  const organ=String(article.source||"").replace(/^(BOE|BOJA) · /,"");
+  const mailto=`mailto:?subject=${encodeURIComponent(article.title)}&body=${encodeURIComponent(`${article.title}\n\n${article.link}`)}`;
+  const kind=article.bulletin==="Jaén"?"jaen":article.bulletin==="BOJA"?"boja":"boe";
+  return `<article class="news-card news-bulletin ${kind}${article.important?" important":""}"><a class="news-bulletin-head" href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer"><span class="news-bulletin-name">${escapeHtml(article.bulletin==="Jaén"?"JAÉN":article.bulletin)}</span><small>${escapeHtml(where)}</small><span class="news-bulletin-tags"><b>${escapeHtml(article.section||"")}</b><i>${escapeHtml(article.scope||"")}</i></span></a><div class="news-card-body"><div class="news-card-meta"><span title="${escapeHtml(organ)}">${escapeHtml(organ)}</span><time>${escapeHtml(date)}</time></div><h4 title="${escapeHtml(article.title)}">${escapeHtml(article.title)}</h4><p>${escapeHtml((article.topics||[article.topic]).join(" · "))}</p><div class="news-card-actions"><a href="${escapeHtml(article.link)}" target="_blank" rel="noopener noreferrer">${article.bulletin==="Jaén"?"Leer noticia":`Leer en el ${escapeHtml(article.bulletin)}`} <span>↗</span></a><a href="${escapeHtml(mailto)}" class="news-email-share" title="Compartir por correo">✉ Correo</a></div></div></article>`;
+}
 function homeNewsMarkup(article){
+  if(article.bulletin)return homeBulletinMarkup(article);
   const date=article.date?new Intl.DateTimeFormat("es-ES",{day:"2-digit",month:"short"}).format(new Date(article.date)):"Hoy";
   const isGooglePlaceholder=/(?:news\.google|googleusercontent|gstatic|google\.com)/i.test(article.image||"");
   const image=!isGooglePlaceholder&&article.image?article.image:homeNewsFallbackImages[article.topic]||homeNewsFallbackImages["Normativa fiscal"];
@@ -1369,8 +1379,8 @@ function bindNewsCarousel(){
 }
 function renderFilteredHomeNews(){
   const container=document.querySelector("#homeNews");if(!container)return;
-  const articles=activeHomeNewsTopic==="Todas"?homeNewsArticles:homeNewsArticles.filter(article=>article.topic===activeHomeNewsTopic);
-  container.scrollLeft=0;container.innerHTML=articles.length?articles.map(homeNewsMarkup).join(""):'<div class="news-empty"><strong>No hay noticias en esta categoría</strong><p>No hay cambios normativos recientes para este filtro.</p></div>';
+  const articles=activeHomeNewsTopic==="Todas"?homeNewsArticles:homeNewsArticles.filter(article=>(article.filters||[article.topic]).includes(activeHomeNewsTopic));
+  container.scrollLeft=0;container.innerHTML=articles.length?articles.map(homeNewsMarkup).join(""):'<div class="news-empty"><strong>No hay novedades en este apartado</strong><p>No se ha publicado nada de esta materia en los últimos dos meses.</p></div>';
 }
 async function loadHomeNews(force=false){
   const container=document.querySelector("#homeNews"),button=document.querySelector("#refreshHomeNews");if(!container)return;
