@@ -1926,15 +1926,16 @@ async function renderAnnualClosings(){
         </div>
       </div>
       <div class="annual-closing-search"><div><strong>Buscar empresa</strong><small>Filtra por nombre del cliente o CIF.</small></div><label><span>⌕</span><input id="annualClosingSearch" type="search" autocomplete="off" placeholder="Buscar empresa o CIF…"></label></div>
-      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr><th>Cliente</th><th class="annual-start-head">Inicio</th>${annualClosingStages.map(stage=>`<th>${stage.label}</th>`).join("")}<th>Presentado</th></tr></thead><tbody id="annualClosingRows"><tr><td colspan="6" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
+      <div class="annual-filters-bar" id="annualFiltersBar" hidden>${ANNUAL_ICON_FUNNEL}<span></span><button type="button" id="annualFiltersClear">Quitar todos los filtros</button></div>
+      <div class="annual-closing-table-wrap"><table class="annual-closing-table"><thead><tr>${annualFilterColumns().map(column=>`<th${column.key==="start"?' class="annual-start-head"':""}><div class="annual-th"><span>${column.label}</span><button type="button" class="annual-filter-btn" data-annual-filter="${column.key}" aria-label="Filtrar y ordenar ${column.label}" title="Filtrar y ordenar">${ANNUAL_ICON_FUNNEL}</button></div></th>`).join("")}</tr></thead><tbody id="annualClosingRows"><tr><td colspan="6" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
     </section>
     <div class="modal-shell annual-closing-shell" id="annualClosingModal" aria-hidden="true"><div class="modal-backdrop" data-close-annual></div><section class="annual-closing-modal" role="dialog" aria-modal="true" aria-labelledby="annualClosingTitle"><div class="modal-heading"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2 id="annualClosingTitle">Ficha del cliente</h2></div><button class="modal-close" type="button" data-close-annual>×</button></div><div class="annual-stage-tabs" id="annualStageTabs"></div><div class="annual-record-lock" id="annualRecordLock" hidden></div><div class="annual-stage-content" id="annualStageContent"></div><div class="modal-actions"><button type="button" class="secondary-button" data-close-annual>Cerrar</button></div></section></div>`;
   bindHeader();
   document.querySelectorAll("[data-close-annual]").forEach(button=>button.addEventListener("click",closeAnnualClosingModal));
-  document.querySelector("#annualClosingSearch").addEventListener("input",event=>{
-    const query=event.target.value.trim().toLocaleLowerCase("es");
-    document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>{row.hidden=Boolean(query)&&!row.textContent.toLocaleLowerCase("es").includes(query)});
-  });
+  document.querySelector("#annualClosingSearch").addEventListener("input",event=>{annualTableSearch=event.target.value.trim().toLocaleLowerCase("es");applyAnnualTableFilters()});
+  annualTableSearch="";
+  document.querySelectorAll("[data-annual-filter]").forEach(button=>button.addEventListener("click",event=>{event.stopPropagation();openAnnualFilterMenu(button)}));
+  document.querySelector("#annualFiltersClear")?.addEventListener("click",()=>{annualTableFilters={};annualTableSort=null;reorderAnnualClosingRows();applyAnnualTableFilters()});
   try{
     const activeClients=(await getAllClientMetadata()).filter(client=>clientIsActive(client)&&(client.personType||"juridica")==="juridica");
     if(!await loadAnnualClosings(year,true))throw new Error("Sin conexión con el servidor");
@@ -1957,6 +1958,7 @@ async function renderAnnualClosings(){
       row.addEventListener("click",open);
       row.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}});
     });
+    reorderAnnualClosingRows();applyAnnualTableFilters();
   }catch{
     document.querySelector("#annualClosingRows").innerHTML='<tr><td colspan="6" class="table-empty">No se pudieron cargar los clientes.</td></tr>';
   }
@@ -2472,7 +2474,91 @@ function updateAnnualClosingTableRow(clientId,state){
 }
 function reorderAnnualClosingRows(){
   const body=document.querySelector("#annualClosingRows");if(!body)return;
-  [...body.querySelectorAll("[data-annual-client]")].sort((a,b)=>Number(b.dataset.pendingCorrections||0)-Number(a.dataset.pendingCorrections||0)||a.children[0].textContent.localeCompare(b.children[0].textContent,"es",{sensitivity:"base"})).forEach(row=>body.appendChild(row));
+  const byName=(a,b)=>a.children[0].querySelector("strong").textContent.localeCompare(b.children[0].querySelector("strong").textContent,"es",{sensitivity:"base"});
+  const rows=[...body.querySelectorAll("[data-annual-client]")];
+  if(annualTableSort){
+    const {key,dir}=annualTableSort,value=row=>annualRowInfo(row)[key].sort;
+    rows.sort((a,b)=>{const x=value(a),y=value(b);return(typeof x==="string"?x.localeCompare(y,"es",{sensitivity:"base"}):x-y)*dir||byName(a,b)});
+  }else rows.sort((a,b)=>Number(b.dataset.pendingCorrections||0)-Number(a.dataset.pendingCorrections||0)||byName(a,b));
+  rows.forEach(row=>body.appendChild(row));
+  applyAnnualTableFilters();
+}
+
+// ---- Filtros por columna de Cierres anuales (como en Excel): ordenar y elegir qué valores se muestran
+let annualTableFilters={},annualTableSort=null,annualTableSearch="";
+const ANNUAL_ICON_FUNNEL=`<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5L3 5z"/></svg>`;
+function annualFilterColumns(){
+  const stageOptions=id=>[["locked","Bloqueado"],["zero","Sin empezar (0 %)"],["partial","En curso"],["complete","Completado (100 %)"],...(id==="review"?[["corrections","Con correcciones pendientes"]]:[])];
+  return[
+    {key:"client",label:"Cliente",sortLabels:["De la A a la Z","De la Z a la A"]},
+    {key:"start",label:"Inicio",options:[["idle","Sin iniciar"],["progress","En proceso"],["done","Finalizado"],["incidents","Con incidencias pendientes"]],sortLabels:["Sin iniciar primero","Finalizados primero"]},
+    ...annualClosingStages.map(stage=>({key:stage.id,label:stage.label,options:stageOptions(stage.id),sortLabels:["De menor a mayor avance","De mayor a menor avance"]})),
+    {key:"submission",label:"Presentado",options:[["yes","Presentado"],["no","Sin presentar"]],sortLabels:["Fecha más antigua primero","Fecha más reciente primero"]}
+  ];
+}
+function annualRowInfo(row){
+  const clientId=row.dataset.annualClient,state=annualClosingState(clientId),name=row.querySelector("td strong")?.textContent||clientId;
+  const status=annualClosingStatus(state),incidents=annualRunOpenIncidents((state.autoReviews||[]).at(-1));
+  const info={client:{tags:[name],sort:name},start:{tags:[status,...(incidents?["incidents"]:[])],sort:{idle:0,progress:1,done:2}[status]},submission:{tags:[state.presented&&state.presentedDate?"yes":"no"],sort:state.presented&&state.presentedDate?Date.parse(state.presentedDate):-1}};
+  annualClosingStages.forEach(stage=>{
+    const progress=annualStageProgress(state,stage),tag=!state.started?"locked":progress===0?"zero":progress===100?"complete":"partial";
+    info[stage.id]={tags:[tag,...(stage.id==="review"&&annualPendingCorrections(state)?["corrections"]:[])],sort:state.started?progress:-1};
+  });
+  return info;
+}
+function applyAnnualTableFilters(){
+  const rows=[...document.querySelectorAll("#annualClosingRows [data-annual-client]")];if(!rows.length&&!document.querySelector("#annualClosingRows"))return;
+  let visible=0;
+  rows.forEach(row=>{
+    const info=annualRowInfo(row);
+    const ok=(!annualTableSearch||row.textContent.toLocaleLowerCase("es").includes(annualTableSearch))&&Object.entries(annualTableFilters).every(([key,selected])=>!selected||info[key].tags.some(tag=>selected.has(tag)));
+    row.hidden=!ok;if(ok)visible++;
+  });
+  document.querySelectorAll("[data-annual-filter]").forEach(button=>{const key=button.dataset.annualFilter;button.classList.toggle("on",Boolean(annualTableFilters[key])||annualTableSort?.key===key)});
+  const active=Object.values(annualTableFilters).some(Boolean)||annualTableSort;
+  const bar=document.querySelector("#annualFiltersBar");
+  if(bar){bar.hidden=!active;bar.querySelector("span").textContent=`${visible} de ${rows.length} empresa${rows.length===1?"":"s"} con los filtros aplicados`}
+  const body=document.querySelector("#annualClosingRows");let empty=body?.querySelector(".annual-filter-empty");
+  if(rows.length&&!visible){if(!empty){empty=document.createElement("tr");empty.className="annual-filter-empty";empty.innerHTML='<td colspan="6" class="table-empty">Ninguna empresa cumple los filtros.</td>';body.appendChild(empty)}}else empty?.remove();
+}
+function openAnnualFilterMenu(button){
+  const key=button.dataset.annualFilter,column=annualFilterColumns().find(item=>item.key===key);
+  const existing=document.querySelector(".annual-filter-menu");existing?.remove();if(existing?.dataset.key===key)return;
+  const rows=[...document.querySelectorAll("#annualClosingRows [data-annual-client]")],infos=rows.map(annualRowInfo);
+  const options=column.options||[...new Set(infos.map(info=>info.client.tags[0]))].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"})).map(name=>[name,name]);
+  const count=value=>infos.filter(info=>info[key].tags.includes(value)).length;
+  const selected=new Set(annualTableFilters[key]||options.map(([value])=>value));
+  const menu=document.createElement("div");menu.className="annual-filter-menu";menu.dataset.key=key;
+  menu.innerHTML=`<div class="annual-filter-sort"><button type="button" data-sort="1">↑ ${column.sortLabels[0]}</button><button type="button" data-sort="-1">↓ ${column.sortLabels[1]}</button></div>
+    ${column.options?"":`<label class="annual-filter-search"><input type="search" placeholder="Buscar…" autocomplete="off"></label>`}
+    <div class="annual-filter-list"><label class="annual-filter-all"><input type="checkbox" data-all> <span>(Seleccionar todo)</span></label>${options.map(([value,label])=>`<label data-label="${escapeHtml(label.toLocaleLowerCase("es"))}"><input type="checkbox" value="${escapeHtml(value)}" ${selected.has(value)?"checked":""}> <span>${escapeHtml(label)}</span><small>${count(value)}</small></label>`).join("")}</div>
+    <div class="annual-filter-actions"><button type="button" class="annual-filter-reset">Quitar filtro</button><button type="button" class="secondary-button" data-cancel>Cancelar</button><button type="button" class="primary blue-button" data-ok>Aceptar</button></div>`;
+  document.body.appendChild(menu);
+  const rect=button.getBoundingClientRect(),width=Math.min(290,innerWidth-24);
+  menu.style.width=`${width}px`;menu.style.left=`${Math.max(12,Math.min(rect.left-10,innerWidth-width-12))}px`;menu.style.top=`${Math.max(12,Math.min(rect.bottom+6,innerHeight-menu.offsetHeight-12))}px`;
+  if(annualTableSort?.key===key)menu.querySelector(`[data-sort="${annualTableSort.dir}"]`)?.classList.add("on");
+  const boxes=()=>[...menu.querySelectorAll(".annual-filter-list label:not([hidden]) input:not([data-all])")];
+  const all=menu.querySelector("[data-all]");
+  const syncAll=()=>{const list=boxes(),checked=list.filter(box=>box.checked).length;all.checked=checked===list.length&&list.length>0;all.indeterminate=checked>0&&checked<list.length};
+  syncAll();
+  all.addEventListener("change",()=>{boxes().forEach(box=>box.checked=all.checked);syncAll()});
+  menu.querySelectorAll(".annual-filter-list input:not([data-all])").forEach(box=>box.addEventListener("change",syncAll));
+  const search=menu.querySelector(".annual-filter-search input");
+  search?.addEventListener("input",()=>{const q=search.value.trim().toLocaleLowerCase("es");menu.querySelectorAll(".annual-filter-list label[data-label]").forEach(label=>label.hidden=Boolean(q)&&!label.dataset.label.includes(q));syncAll()});
+  search?.focus();
+  const close=()=>{menu.remove();document.removeEventListener("pointerdown",outside,true);document.removeEventListener("keydown",keys,true);window.removeEventListener("resize",close)};
+  const outside=event=>{if(!menu.contains(event.target)&&!event.target.closest?.(`[data-annual-filter="${key}"]`))close()};
+  const keys=event=>{if(event.key==="Escape"){event.stopPropagation();close()}else if(event.key==="Enter"&&menu.contains(event.target)){event.preventDefault();menu.querySelector("[data-ok]").click()}};
+  setTimeout(()=>{document.addEventListener("pointerdown",outside,true);document.addEventListener("keydown",keys,true);window.addEventListener("resize",close)});
+  menu.querySelectorAll("[data-sort]").forEach(sort=>sort.addEventListener("click",()=>{const dir=Number(sort.dataset.sort);annualTableSort=annualTableSort?.key===key&&annualTableSort.dir===dir?null:{key,dir};reorderAnnualClosingRows();close()}));
+  menu.querySelector("[data-cancel]").addEventListener("click",close);
+  menu.querySelector(".annual-filter-reset").addEventListener("click",()=>{delete annualTableFilters[key];if(annualTableSort?.key===key)annualTableSort=null;reorderAnnualClosingRows();close()});
+  menu.querySelector("[data-ok]").addEventListener("click",()=>{
+    // Con el buscador escrito, como en Excel, solo cuentan las opciones que se ven
+    const chosen=new Set([...menu.querySelectorAll(".annual-filter-list label[data-label]")].filter(label=>!label.hidden&&label.querySelector("input").checked).map(label=>label.querySelector("input").value));
+    if(chosen.size===options.length)delete annualTableFilters[key];else annualTableFilters[key]=chosen;
+    applyAnnualTableFilters();close();
+  });
 }
 
 // Modelos de Impresos Hacienda. Los resúmenes anuales (190, 180, 193, 296, 390) no se marcan en la ficha:
