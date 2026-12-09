@@ -83,6 +83,12 @@ module.exports = function createPortalClientes({ loadMetadata, json, readJson, r
       }).catch(e => json(res, e.status || 400, { error: e.message || "No se pudo invitar al cliente." }));
       return true;
     }
+    // Cliente bloqueado por fallar la contraseña varias veces: el despacho lo desbloquea al momento.
+    if (requestPath === "/api/portal-clientes/desbloquear-intentos" && req.method === "POST") {
+      readJson(req, 4096).then(({ cliente }) => pp({ accion: "desbloquear-intentos", carpeta: String(cliente || "") }))
+        .then(d => json(res, 200, d)).catch(e => json(res, e.status || 400, { error: e.message }));
+      return true;
+    }
     if (requestPath === "/api/portal-clientes/bloquear" && req.method === "POST") {
       readJson(req, 4096).then(({ cliente, bloqueado }) => pp({ accion: "bloquear", carpeta: String(cliente || ""), bloqueado: Boolean(bloqueado) }))
         .then(d => json(res, 200, d)).catch(e => json(res, e.status || 400, { error: e.message }));

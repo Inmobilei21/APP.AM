@@ -28,7 +28,66 @@ module.exports = function createPuentePP({ json, readJson, loadCollection, messa
     push.__puentePP = true;
   }
 
+  // Verificación en dos pasos de los clientes de PP: el código de 6 cifras sale por el correo de esta app (SMTP).
+  const smtpListo = () => Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  const escH = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const enviosCodigo = [];
+  async function mandarCodigo({ para, codigo, nombre, despacho, minutos }) {
+    const nodemailer = require("nodemailer"), puerto = Number(process.env.SMTP_PORT || 465);
+    const t = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: puerto, secure: puerto === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }, connectionTimeout: 15000 });
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f1ec;padding:28px 12px"><div style="max-width:480px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden">
+<div style="background:#07213d;color:#e9d6b6;padding:18px 24px;font-weight:bold;letter-spacing:2px;font-size:13px">${escH(despacho).toUpperCase()}</div>
+<div style="padding:26px 24px;color:#1f2937;font-size:15px;line-height:1.5"><p style="margin:0 0 12px">Hola${nombre ? `, ${escH(nombre)}` : ""}:</p>
+<p style="margin:0 0 18px">Este es tu código para entrar en tu área de cliente:</p>
+<div style="font-size:34px;font-weight:bold;letter-spacing:10px;color:#07213d;background:#f6f1e8;border-radius:14px;padding:16px;text-align:center">${escH(codigo)}</div>
+<p style="margin:18px 0 0;color:#4b5565;font-size:14px">Caduca en ${Number(minutos) || 10} minutos. Si no has sido tú, ignora este correo y avisa al despacho.</p></div></div></div>`;
+    await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: para, subject: `${codigo} es tu código de acceso · ${despacho}`,
+      text: `Tu código para entrar en tu área de cliente de ${despacho}: ${codigo}\nCaduca en ${Number(minutos) || 10} minutos. Si no has sido tú, ignora este correo.`, html });
+  }
+
   return function handle(req, res, requestPath) {
+    if (requestPath === "/api/puente/correo-estado" && req.method === "GET") {
+      if (!claveOk(req)) { json(res, 403, { error: "No autorizado." }); return true; }
+      json(res, 200, { listo: smtpListo() }); return true;
+    }
+    // «He olvidado mi contraseña» de un cliente de PP: correo con el enlace para crear una nueva.
+    if (requestPath === "/api/puente/recuperar-correo" && req.method === "POST") {
+      if (!claveOk(req)) { req.resume(); json(res, 403, { error: "No autorizado." }); return true; }
+      if (!smtpListo()) { req.resume(); json(res, 503, { error: "Falta el correo de salida (SMTP)." }); return true; }
+      const ahora = Date.now(); while (enviosCodigo.length && ahora - enviosCodigo[0] > 3600000) enviosCodigo.shift();
+      if (enviosCodigo.length >= 300) { req.resume(); json(res, 429, { error: "Demasiados correos enviados." }); return true; }
+      readJson(req, 4096).then(async ({ para, enlace, nombre, despacho }) => {
+        const pp = PP();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(para || "")) || !/^https:\/\/[^\s"'<>]+\/recuperar\?t=[0-9a-f]{64}$/.test(String(enlace || ""))) return json(res, 400, { error: "Datos no válidos." });
+        enviosCodigo.push(ahora);
+        const nodemailer = require("nodemailer"), puerto = Number(process.env.SMTP_PORT || 465), desp = String(despacho || "ProPymes Asesores").slice(0, 60);
+        const t = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: puerto, secure: puerto === 465, auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }, connectionTimeout: 15000 });
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;background:#f4f1ec;padding:28px 12px"><div style="max-width:480px;margin:0 auto;background:#fff;border-radius:18px;overflow:hidden">
+<div style="background:#07213d;color:#e9d6b6;padding:18px 24px;font-weight:bold;letter-spacing:2px;font-size:13px">${escH(desp).toUpperCase()}</div>
+<div style="padding:26px 24px;color:#1f2937;font-size:15px;line-height:1.5"><p style="margin:0 0 12px">Hola${nombre ? `, ${escH(String(nombre).slice(0, 120))}` : ""}:</p>
+<p style="margin:0 0 20px">Has pedido crear una contraseña nueva para tu área de cliente. Pulsa el botón y elígela en la app:</p>
+<p style="text-align:center;margin:0 0 20px"><a href="${escH(enlace)}" style="display:inline-block;background:#07213d;color:#fff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:12px">Crear contraseña nueva</a></p>
+<p style="margin:0 0 8px;color:#4b5565;font-size:14px">El enlace caduca en 30 minutos y solo sirve una vez.</p>
+<p style="margin:0;color:#4b5565;font-size:14px">Si no lo has pedido tú, ignora este correo: tu contraseña no cambia.</p></div></div></div>`;
+        await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: String(para).slice(0, 160), subject: `Crear una contraseña nueva · ${desp}`,
+          text: `Has pedido crear una contraseña nueva para tu área de cliente de ${desp}.\nAbre este enlace (caduca en 30 minutos): ${enlace}\nSi no lo has pedido tú, ignora este correo.`, html });
+        void pp; json(res, 200, { enviado: true });
+      }).catch(e => { console.warn("[puente-pp] enlace de contraseña:", e.message); if (!res.headersSent) json(res, 502, { error: "No se pudo enviar el correo." }); });
+      return true;
+    }
+    if (requestPath === "/api/puente/codigo-correo" && req.method === "POST") {
+      if (!claveOk(req)) { req.resume(); json(res, 403, { error: "No autorizado." }); return true; }
+      if (!smtpListo()) { req.resume(); json(res, 503, { error: "Falta el correo de salida (SMTP)." }); return true; }
+      const ahora = Date.now(); while (enviosCodigo.length && ahora - enviosCodigo[0] > 3600000) enviosCodigo.shift();
+      if (enviosCodigo.length >= 300) { req.resume(); json(res, 429, { error: "Demasiados códigos enviados." }); return true; }
+      readJson(req, 4096).then(async ({ para, codigo, nombre, despacho, minutos }) => {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(para || "")) || !/^\d{6}$/.test(String(codigo || ""))) return json(res, 400, { error: "Datos no válidos." });
+        enviosCodigo.push(ahora);
+        await mandarCodigo({ para: String(para).slice(0, 160), codigo: String(codigo), nombre: String(nombre || "").slice(0, 120), despacho: String(despacho || "ProPymes Asesores").slice(0, 60), minutos });
+        json(res, 200, { enviado: true });
+      }).catch(e => { console.warn("[puente-pp] código por correo:", e.message); if (!res.headersSent) json(res, 502, { error: "No se pudo enviar el correo." }); });
+      return true;
+    }
     if (requestPath === "/api/puente/aviso-despacho" && req.method === "POST") {
       if (!claveOk(req)) { req.resume(); json(res, 403, { error: "No autorizado." }); return true; }
       readJson(req, 8192).then(({ titulo, texto }) => {
