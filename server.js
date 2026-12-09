@@ -310,6 +310,61 @@ try {
   if (changed) saveCollection(tasksFile, tasks);
 } catch {}
 
+// ---------- Tipo de cuentas anuales y memoria
+const ccaaTipo = require("./ccaa-tipo");
+async function magnitudesResponse(client, year) {
+  const mags = await amcomta.magnitudesOf(client);
+  const n = year || mags.ejercicio || new Date().getFullYear();
+  const años = [n - 2, n - 1, n].map(String).map(y => {
+    const auto = mags.auto[y] || {}, manual = mags.manual[y] || {}, row = { year: y, fuente: {} };
+    for (const f of ["activo", "cifra", "trabajadores"]) {
+      if (manual[f] !== undefined) { row[f] = manual[f]; row.fuente[f] = "manual"; }
+      else if (auto[f] !== undefined && auto[f] !== null) { row[f] = auto[f]; row.fuente[f] = auto.desdeApertura ? "apertura" : "amcomta"; }
+      else row[f] = null;
+    }
+    row.incompleto = auto.completo === false;
+    return row;
+  });
+  const years = Object.fromEntries(años.map(r => [r.year, r]));
+  const meta = loadMetadata().clients.find(c => (c.id || c.name) === client || c.name === client) || {};
+  return { client, connected: mags.connected, ejercicio: n, años, ...ccaaTipo.classify(years, n), años, tipoManual: meta.annualAccountsType || "", tipos: ccaaTipo.TYPES, limites: ccaaTipo.LIMITS };
+}
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+let spainLocations = null;
+function provinceName(code) {
+  if (!code) return "";
+  try {
+    if (!spainLocations) { const source = fs.readFileSync(path.join(root, "spain-locations.js"), "utf8"); spainLocations = JSON.parse(source.slice(source.indexOf("{"), source.lastIndexOf("}") + 1)); }
+    return spainLocations[code]?.name || String(code);
+  } catch { return String(code); }
+}
+async function buildMemoria(client, year) {
+  const JSZip = require("jszip");
+  const meta = loadMetadata().clients.find(c => (c.id || c.name) === client || c.name === client) || { name: client };
+  const address = meta.commercialRegistry?.registeredAddress || {}, provincia = provinceName(address.province);
+  let state = {};try { state = JSON.parse(fs.readFileSync(path.join(dataDirectory, "cierres-anuales.json"), "utf8"))?.[year]?.[meta.id || meta.name] || {}; } catch {}
+  const longDate = iso => { const [y, m, d] = String(iso || "").split("-").map(Number); return d ? `${d} de ${MESES[m - 1]} de ${y}` : ""; };
+  const organos = { "administrador único": "El Administrador Único", "administradores mancomunados": "Los Administradores Mancomunados", "administradores solidarios": "Los Administradores Solidarios", "consejo de administración": "El Consejo de Administración" };
+  const type = String(meta.administrationType || "").trim(), admins = String(meta.administrators || "").split(/\s*(?:[,;]|\sy\s)\s*/).filter(Boolean);
+  const fields = {
+    EJERCICIO: String(year), EJERCICIO_ANTERIOR: String(year - 1), DENOMINACION: meta.name || client, CIF: meta.cif || "",
+    FECHA_CONSTITUCION: longDate(meta.constitutionDate), DOMICILIO: [address.address, [address.postalCode, address.municipality].filter(Boolean).join(" "), provincia && provincia !== address.municipality ? `(${provincia})` : ""].filter(Boolean).join(", ").replace(/, \(/, " ("),
+    OBJETO_SOCIAL: meta.corporatePurpose || "", REGISTRO: provincia, TOMO: "", FOLIO: "", HOJA: "",
+    LOCALIDAD: address.municipality || "", FECHA_FORMULACION: longDate(state.formulationDate),
+    ORGANO_ADMINISTRACION: organos[type.toLocaleLowerCase("es")] || type || "El órgano de administración",
+    FIRMAS: admins.length ? admins.map(name => `Fdo.: ${name}`).join("          ") : "Fdo.: "
+  };
+  const BLANK = "……………………";
+  const xmlEscape = v => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(__dirname, "plantillas", "memoria-pymes.docx")));
+  for (const name of Object.keys(zip.files).filter(n => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))) {
+    const xml = await zip.file(name).async("string");
+    zip.file(name, xml.replace(/\{\{([A-Z_]+)\}\}/g, (m, key) => xmlEscape(fields[key] || BLANK)));
+  }
+  const buffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  return { buffer, filename: `MEMORIA ${year} ${meta.name || client}.docx` };
+}
+
 function requireUser(req, res) {
   const user = currentUser(req);
   if (!user) json(res, 401, { error: "La sesión ha caducado." });
@@ -1165,6 +1220,28 @@ http.createServer((req, res) => {
   }
 
   // Cierres anuales compartidos por todo el despacho: { "2026": { "<cliente>": estado } } en DATA_DIR/cierres-anuales.json
+  // Tipo de cuentas anuales: magnitudes de n-2, n-1 y n (de las bases de AMCOMTA y lo escrito a mano) y su clasificación
+  if (requestPath === "/api/contabilidad/magnitudes" && ["GET", "PUT"].includes(req.method)) {
+    if (!requireUser(req, res)) return;
+    if (req.method === "PUT") return readJson(req, 4096).then(({ client, year, field, value }) => {
+      if (!cleanText(client, 200) || !/^\d{4}$/.test(String(year)) || !["activo", "cifra", "trabajadores"].includes(field)) return json(res, 400, { error: "Datos no válidos." });
+      amcomta.setManualMagnitude(cleanText(client, 200), String(year), field, value);
+      return magnitudesResponse(cleanText(client, 200), null).then(result => json(res, 200, result));
+    }).catch(() => json(res, 400, { error: "No se pudo guardar el dato." }));
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200);
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    return magnitudesResponse(client, Number(params.get("year")) || null).then(result => json(res, 200, result)).catch(error => { console.error("Magnitudes:", error.message); json(res, 500, { error: "No se pudo calcular el tipo de cuentas anuales." }); });
+  }
+  // Memoria de las cuentas anuales (modelo PYMES del despacho) con los datos del cliente
+  if (requestPath === "/api/cierres/memoria" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200), year = Number(params.get("year")) || new Date().getFullYear();
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    return buildMemoria(client, year).then(({ buffer, filename }) => {
+      res.writeHead(200, { "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`, "Cache-Control": "no-store" });
+      res.end(buffer);
+    }).catch(error => { console.error("Memoria:", error.message); json(res, 500, { error: "No se pudo generar la memoria." }); });
+  }
   // Revisión automática del cierre con la contabilidad real: un paso concreto (de momento, 0 = aplicación del resultado)
   if (requestPath === "/api/cierres/revision" && req.method === "GET") {
     if (!requireUser(req, res)) return;

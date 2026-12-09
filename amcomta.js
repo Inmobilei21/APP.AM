@@ -316,12 +316,44 @@ module.exports = function ({ dataDirectory }) {
       if (tipo === "movimientos" && entry.lines.some(line => line.cuenta.startsWith("129"))) aplicacion.push({ fecha: entry.fecha, asiento: entry.asiento, concepto: entry.concepto, lineas: entry.lines.map(line => ({ ...line, nombre: accountNames.get(line.cuenta) || "" })) });
     }
     const patrimonio = { cuentas: [...equity.values()].sort((a, b) => a.cuenta.localeCompare(b.cuenta)), aplicacion: aplicacion.sort((a, b) => a.fecha.localeCompare(b.fecha)), diciembre: diciembre.sort((a, b) => a.fecha.localeCompare(b.fecha)) };
-    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio };
+    // Magnitudes para el tipo de cuentas anuales (arts. 257, 258 y 263 LSC; PGC PYMES): de cada año que haya en la base,
+    // total activo al cierre (sin el asiento de cierre), importe neto de la cifra de negocios (grupo 70, sin regularización)
+    // y número medio de trabajadores (subcuentas 465 abonadas en asientos de nómina, por mes). Del balance de apertura
+    // sale además el activo al cierre del año anterior.
+    const movimientos = rows("Movimientos", ["Fecha", "Asiento", "Contabilidad", "Debe", "Cuenta", "Importe", "Importe Euro", "Ampliación"]);
+    const kinds = new Map();
+    for (const row of movimientos) {
+      const fecha = isoDay(row.Fecha);if (!fecha) continue;
+      const key = `${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`, code = text(row.Cuenta), concepto = text(row["Ampliación"]);
+      const k = kinds.get(key) || { apertura: text(row.Asiento) === "0", cierre: false, reg: false, p129: false, pyg: false, nomina: false };
+      if (/APERTURA/i.test(concepto)) k.apertura = true;if (/CIERRE/i.test(concepto)) k.cierre = true;if (/REGULARIZ/i.test(concepto)) k.reg = true;
+      if (code.startsWith("129")) k.p129 = true;if (/^[67]/.test(code)) k.pyg = true;if (code.startsWith("640")) k.nomina = true;
+      kinds.set(key, k);
+    }
+    const perYear = new Map();
+    for (const row of movimientos) {
+      const fecha = isoDay(row.Fecha), code = text(row.Cuenta);if (!fecha || code.length !== digits) continue;
+      const k = kinds.get(`${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`);if (!k || k.cierre) continue;
+      const y = fecha.slice(0, 4), Y = perYear.get(y) || { saldos: new Map(), apertura: new Map(), cifra: 0, meses: new Map(), ultimoMes: 0 };perYear.set(y, Y);
+      const amount = money(row, "Importe Euro", "Importe"), signed = isTrue(row.Debe) || row.Debe === true ? amount : -amount, month = Number(fecha.slice(5, 7));
+      Y.ultimoMes = Math.max(Y.ultimoMes, month);
+      if (/^[2-5]/.test(code)) { Y.saldos.set(code, (Y.saldos.get(code) || 0) + signed); if (k.apertura) Y.apertura.set(code, (Y.apertura.get(code) || 0) + signed); }
+      if (code.startsWith("70") && !k.apertura && !k.reg && !(k.p129 && k.pyg)) Y.cifra -= signed;
+      if (k.nomina && code.startsWith("465") && signed < 0) { const set = Y.meses.get(month) || new Set();set.add(code);Y.meses.set(month, set); }
+    }
+    const activoDe = saldos => Math.round([...saldos].reduce((s, [code, v]) => s + (/^[23]/.test(code) ? v : Math.max(0, v)), 0) * 100) / 100;
+    const magnitudes = {};
+    for (const [y, Y] of perYear) {
+      const months = y < pygYear ? 12 : Math.max(1, Y.ultimoMes), workers = [...Y.meses.values()].reduce((s, set) => s + set.size, 0);
+      magnitudes[y] = { activo: activoDe(Y.saldos), cifra: Math.round(Y.cifra * 100) / 100, trabajadores: Y.meses.size ? Math.round(workers / months * 100) / 100 : null, completo: y < pygYear || Y.ultimoMes === 12 };
+    }
+    for (const [y, Y] of perYear) { const prev = String(Number(y) - 1); if (Y.apertura.size && !magnitudes[prev]) magnitudes[prev] = { activo: activoDe(Y.apertura), cifra: null, trabajadores: null, completo: true, desdeApertura: true }; }
+    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio, magnitudes };
   }
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 14;
+  const VERSION = 15;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")
@@ -339,6 +371,7 @@ module.exports = function ({ dataDirectory }) {
     fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(mdbFor(client), buffer);
     fs.writeFileSync(fileFor(client), JSON.stringify(record));
+    try { rememberMagnitudes(client, summary.magnitudes); } catch {}
     return withNewAccounts(record);
   }
   async function load(client) {
@@ -434,6 +467,39 @@ module.exports = function ({ dataDirectory }) {
     const item = (record.fichasNuevas || []).find(f => f.cuenta === cuenta);if (item) { item.estado = "pendiente";item.mensaje = ""; }
     fs.writeFileSync(fileFor(client), JSON.stringify(record));return withNewAccounts(record);
   }
+  // ---------- Magnitudes de cada ejercicio (para el tipo de cuentas anuales): lo leído de cada base que se sube se guarda
+  // por año en contabilidad/magnitudes.json, para tener n-2, n-1 y n aunque cada base sea de un solo ejercicio. Los valores
+  // escritos a mano (años sin base o datos que la base no tiene, como la plantilla media) se guardan aparte y mandan.
+  // Fuera de la carpeta «contabilidad», donde cada .json es la base de un cliente
+  const magnitudesFile = () => path.join(dataDirectory, "contabilidad-magnitudes.json");
+  const magKey = client => String(client).toLocaleLowerCase("es");
+  const loadMagnitudes = () => { try { return JSON.parse(fs.readFileSync(magnitudesFile(), "utf8")) || {}; } catch { return {}; } };
+  const saveMagnitudes = data => { fs.mkdirSync(dataDirectory, { recursive: true }); const tmp = magnitudesFile() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, magnitudesFile()); };
+  function rememberMagnitudes(client, magnitudes) {
+    if (!magnitudes || !Object.keys(magnitudes).length) return;
+    const all = loadMagnitudes(), entry = all[magKey(client)] || { auto: {}, manual: {} };let changed = false;
+    for (const [year, values] of Object.entries(magnitudes)) {
+      const old = entry.auto[year];
+      // Un año completo leído de su propia base no se sustituye por el activo sacado de la apertura del año siguiente
+      if (values.desdeApertura && old && !old.desdeApertura) continue;
+      if (JSON.stringify(old) !== JSON.stringify(values)) { entry.auto[year] = values;changed = true; }
+    }
+    if (changed) { all[magKey(client)] = entry;saveMagnitudes(all); }
+  }
+  async function magnitudesOf(client) {
+    const record = await load(client).catch(() => null);
+    if (record?.magnitudes) rememberMagnitudes(client, record.magnitudes);
+    const entry = loadMagnitudes()[magKey(client)] || { auto: {}, manual: {} };
+    return { connected: Boolean(record), ejercicio: Number(record?.ejercicio) || null, auto: entry.auto || {}, manual: entry.manual || {} };
+  }
+  function setManualMagnitude(client, year, field, value) {
+    const all = loadMagnitudes(), entry = all[magKey(client)] || { auto: {}, manual: {} };
+    entry.manual ||= {};const row = entry.manual[year] || {};
+    if (value === null || value === "" || !Number.isFinite(Number(value))) delete row[field]; else row[field] = Math.round(Number(value) * 100) / 100;
+    if (Object.keys(row).length) entry.manual[year] = row; else delete entry.manual[year];
+    all[magKey(client)] = entry;saveMagnitudes(all);
+    return entry.manual;
+  }
   // Mayor de una cuenta leído directamente de la base guardada (para comprobar los saldos de la revisión del cierre).
   // Devuelve todos los movimientos de la cuenta, marcando los que no son del ejercicio de la base.
   async function mayor(client, cuenta) {
@@ -455,5 +521,5 @@ module.exports = function ({ dataDirectory }) {
   function status() {
     return Object.fromEntries(records().filter(record => record.client).map(record => [record.client, { empresa: record.empresa || "", ejercicio: record.ejercicio || "", actualizado: record.actualizado || "" }]));
   }
-  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor };
+  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor, magnitudesOf, setManualMagnitude, rememberMagnitudes };
 };

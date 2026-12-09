@@ -6953,3 +6953,31 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .annual-mayor-table tr.especial td{background:#f6f8ff}
 .annual-mayor-table em{font-style:normal;font-size:10px;font-weight:800;color:#c25e00;margin-left:4px}
 .annual-mayor-loading{color:var(--muted);font-size:13px}
+
+/* Tipo de cuentas anuales en la ficha del cliente */
+.ccaa-type-edit{display:grid;gap:10px;margin-top:12px}
+.ccaa-type-edit select:disabled{background:#f2f5fb;color:var(--ink);opacity:1;cursor:not-allowed}
+.ccaa-type-calc{display:grid;gap:10px;margin-top:10px;min-width:0}
+.ccaa-type-result{display:grid;gap:3px;padding:12px 14px;border:1px solid #cfdcf5;border-radius:12px;background:#f4f7ff}
+.ccaa-type-result small{color:#536078;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.ccaa-type-result strong{font-size:14px;color:var(--ink)}
+.ccaa-type-result span{font-size:11.5px;color:#536078}
+.ccaa-type-result.provisional{border-color:#f8d9b0;background:#fffaf2}
+.ccaa-type-result.manual{border-color:#e4e8f0;background:#fafbfd}
+.ccaa-type-result .audit-yes{color:#b42318;font-weight:800}
+.ccaa-type-result .audit-no{color:#087443;font-weight:800}
+.ccaa-type-table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+.ccaa-type-table th,.ccaa-type-table td{padding:6px 7px;border-bottom:1px solid #edf0f5;text-align:right;vertical-align:middle}
+.ccaa-type-table thead th{color:#536078;font-size:11px;font-weight:800}
+.ccaa-type-table tbody th{text-align:left;font-weight:700;color:#3d4a63;width:34%}
+.ccaa-type-table em{font-style:normal;font-size:9.5px;font-weight:800;color:#c25e00;margin-left:3px}
+.ccaa-type-table input{width:100%;box-sizing:border-box;height:30px;border:1px solid #dfe4ed;border-radius:7px;padding:0 7px;text-align:right;font:inherit;font-size:12px}
+.ccaa-type-table input.invalid{border-color:#d92d20}
+.ccaa-type-table i{display:block;margin-top:2px;font-style:normal;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.03em}
+.ccaa-type-table i.src-amcomta{color:#087443}.ccaa-type-table i.src-apertura{color:#3d5bd9}.ccaa-type-table i.src-manual{color:#c25e00}
+.ccaa-type-table .ccaa-cumple b{font-size:11px}.ccaa-type-table b.ok{color:#087443}.ccaa-type-table b.no{color:#b42318}.ccaa-type-table b.na{color:#8a94a8}
+.ccaa-type-note{margin:0;color:var(--muted);font-size:11px;line-height:1.4}
+/* Botón de la memoria en la revisión del cierre */
+.annual-auto-memoria{height:40px;padding:0 16px;border:0;border-radius:11px;background:#087443;color:#fff;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
+.annual-auto-memoria:hover:not(:disabled){filter:brightness(1.08)}
+.annual-auto-memoria:disabled{background:#e5e9f0;color:#8a94a8;cursor:not-allowed}
