@@ -348,12 +348,25 @@ module.exports = function ({ dataDirectory }) {
       magnitudes[y] = { activo: activoDe(Y.saldos), cifra: Math.round(Y.cifra * 100) / 100, trabajadores: Y.meses.size ? Math.round(workers / months * 100) / 100 : null, completo: y < pygYear || Y.ultimoMes === 12 };
     }
     for (const [y, Y] of perYear) { const prev = String(Number(y) - 1); if (Y.apertura.size && !magnitudes[prev]) magnitudes[prev] = { activo: activoDe(Y.apertura), cifra: null, trabajadores: null, completo: true, desdeApertura: true }; }
-    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio, magnitudes };
+    // Cuentas anuales (Balance y PyG): saldos del ejercicio agrupados por los 4 primeros dígitos, sin el asiento de
+    // cierre ni el de regularización (el resultado se suma a la 129 al montar el balance). «apertura» = asiento de
+    // apertura, que es el balance al cierre del ejercicio anterior. Positivo = deudor.
+    const saldos = {}, apertura = {};
+    for (const row of movimientos) {
+      const fecha = isoDay(row.Fecha), code = text(row.Cuenta);if (!fecha || code.length !== digits || (pygYear && fecha.slice(0, 4) !== pygYear)) continue;
+      const k = kinds.get(`${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`);if (!k || k.cierre || k.reg || (k.p129 && k.pyg)) continue;
+      const amount = money(row, "Importe Euro", "Importe"), signed = isTrue(row.Debe) || row.Debe === true ? amount : -amount, key = code.slice(0, 4);
+      saldos[key] = (saldos[key] || 0) + signed;
+      if (k.apertura) apertura[key] = (apertura[key] || 0) + signed;
+    }
+    const round = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [key, Math.round(value * 100) / 100]).filter(([, value]) => value));
+    const cuentasAnuales = { ejercicio: pygYear, saldos: round(saldos), apertura: round(apertura) };
+    return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio, magnitudes, cuentasAnuales };
   }
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 15;
+  const VERSION = 16;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")

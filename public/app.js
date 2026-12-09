@@ -1846,6 +1846,7 @@ function renderWorkers(){
 
 const annualClosingUnlocks=new Set();
 const annualClosingFiles=[
+  {id:"annualAccounts",label:"Cuentas Anuales",aliases:[]},
   {id:"formulationMinutes",label:"Acta formulación",aliases:["ACTA FORMULACION","ACTAS FORMULACION"]},
   {id:"submissionReceipt",label:"Acuse presentación",aliases:["ACUSE PRESENTACION","ACUSES PRESENTACION"]},
   {id:"submissionEntry",label:"Asiento presentación",aliases:["ASIENTO PRESENTACION","ASIENTOS PRESENTACION"]},
@@ -1896,7 +1897,7 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
   try{
     const stored=annualClosingStored(clientId,year);
     const state={};
-    annualClosingStages.forEach(stage=>state[stage.id]=stage.tasks.map((_,index)=>stage.id==="annual"&&stored.annualFilesVersion!==1?false:Boolean(stored[stage.id]?.[index])));
+    annualClosingStages.forEach(stage=>state[stage.id]=stage.tasks.map((_,index)=>stage.id==="annual"&&stored.annualFilesVersion!==2?false:Boolean(stored[stage.id]?.[index])));
     state.reviewCorrections=Array.isArray(stored.reviewCorrections)?stored.reviewCorrections.map(item=>({id:item.id||Date.now()+Math.random(),title:String(item.title||""),comment:String(item.comment||""),assigned:String(item.assigned||""),dueDate:String(item.dueDate||""),taskId:String(item.taskId||""),done:Boolean(item.done)})):[];
     state.reviewNoCorrections=Boolean(stored.reviewNoCorrections);
     const anyProgress=annualClosingStages.some(stage=>state[stage.id].some(Boolean))||state.reviewCorrections.length>0||state.reviewNoCorrections||Boolean(stored.presented);
@@ -1907,16 +1908,24 @@ function annualClosingState(clientId,year=new Date().getFullYear()){
       const random=annualSeededRandom(Date.parse(stored.autoReview.date)||1);
       state.autoReviews=[{id:`r${(Date.parse(stored.autoReview.date)||0).toString(36)}`,date:stored.autoReview.date,simulated:true,results:stored.autoReview.results.map((result,index)=>({task:result.task,incidents:Array.isArray(result.incidents)?result.incidents:annualInventIncidents(index,Number(result.incidents)||0,random,year)}))}];
     }
-    state.presented=Boolean(stored.presented);state.presentedDate=String(stored.presentedDate||"");state.formulationDate=String(stored.formulationDate||"");state.certificationSigned=Boolean(stored.certificationSigned);state.annualFilesVersion=stored.annualFilesVersion===1?1:0;
+    state.presented=Boolean(stored.presented);state.presentedDate=String(stored.presentedDate||"");state.formulationDate=String(stored.formulationDate||"");state.certificationSigned=Boolean(stored.certificationSigned);state.annualFilesVersion=stored.annualFilesVersion===2?2:0;
+    // Cierre anual: datos del acta, cuentas revisadas, acta firmada y documentos adjuntados desde la app (estos últimos
+    // los da el servidor aparte y no se vuelven a enviar al guardar)
+    state.acta=stored.acta&&typeof stored.acta==="object"?stored.acta:{};state.actaSigned=Boolean(stored.actaSigned);state.ccaaReviewed=Boolean(stored.ccaaReviewed);
+    Object.defineProperty(state,"adjuntos",{value:stored.adjuntos&&typeof stored.adjuntos==="object"?stored.adjuntos:{},enumerable:false});
+    // El cierre contable es la revisión automática: cada paso está hecho cuando la última revisión no tiene incidencias
+    // pendientes en él (los avisos no cuentan)
+    const lastRun=state.autoReviews.at(-1);
+    if(lastRun)state.accounting=annualClosingStages[0].tasks.map((_,index)=>Boolean(lastRun.results?.[index])&&annualOpenIncidents(lastRun.results[index])===0);
     return state;
   }catch{
     const state=Object.fromEntries(annualClosingStages.map(stage=>[stage.id,stage.tasks.map(()=>false)]));
-    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.autoReviews=[];state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;return state;
+    state.reviewCorrections=[];state.reviewNoCorrections=false;state.started=false;state.startedDate="";state.autoReviews=[];state.presented=false;state.presentedDate="";state.formulationDate="";state.certificationSigned=false;state.annualFilesVersion=0;state.acta={};state.actaSigned=false;state.ccaaReviewed=false;Object.defineProperty(state,"adjuntos",{value:{},enumerable:false});return state;
   }
 }
 function saveAnnualClosingState(clientId,state,year=new Date().getFullYear()){
   try{localStorage.setItem(annualClosingKey(clientId,year),JSON.stringify(state))}catch{}
-  if(annualClosingServer[year])annualClosingServer[year][clientId]=JSON.parse(JSON.stringify(state));
+  if(annualClosingServer[year])annualClosingServer[year][clientId]={...JSON.parse(JSON.stringify(state)),adjuntos:state.adjuntos||{}};
   apiJson(`/api/cierres/${year}/${encodeURIComponent(clientId)}`,{method:"PUT",body:JSON.stringify(state)}).then(()=>{if(state.autoReviews?.length&&typeof loadSharedTasks==="function")loadSharedTasks()}).catch(()=>{
     appConfirm({title:"No se pudo guardar el cierre",message:"El cambio no ha llegado al servidor y tus compañeros no lo verán. Revisa la conexión y vuelve a hacerlo.",alertOnly:true});
   });
@@ -1926,11 +1935,16 @@ window.addEventListener("app-am-changes",async event=>{
   if(!event.detail?.areas?.includes("cierres"))return;
   const year=new Date().getFullYear();
   if(!annualClosingServer[year]&&!document.querySelector("#annualClosingRows"))return;
+  // Solo se repinta lo que ha cambiado de verdad: los guardados propios también avisan de cambios y, si se repintara
+  // todo, la pantalla se recargaría sola cada pocos segundos mientras se mira
+  const fingerprint=value=>{if(!value)return"";const{updatedAt,adjuntos,...rest}=value;return JSON.stringify(Object.keys(rest).sort().map(key=>[key,rest[key]]))+JSON.stringify(adjuntos||{})};
+  const before=Object.fromEntries(Object.entries(annualClosingServer[year]||{}).map(([id,value])=>[id,fingerprint(value)]));
   await loadAnnualClosings(year,true);
+  const changed=id=>fingerprint(annualClosingServer[year]?.[id])!==(before[id]||"");
   if(typeof loadSharedTasks==="function")loadSharedTasks(); // la tarea de incidencias del encargado
-  document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>updateAnnualClosingTableRow(row.dataset.annualClient,annualClosingState(row.dataset.annualClient,year)));
+  document.querySelectorAll("#annualClosingRows [data-annual-client]").forEach(row=>{if(changed(row.dataset.annualClient))updateAnnualClosingTableRow(row.dataset.annualClient,annualClosingState(row.dataset.annualClient,year))});
   const modal=document.querySelector("#annualClosingModal.open");
-  if(modal&&!modal.contains(document.activeElement?.closest?.("input[type=text],textarea,select"))&&!document.querySelector("#reviewCorrectionForm:not([hidden])")){
+  if(modal&&changed(modal.dataset.clientId)&&!modal.contains(document.activeElement?.closest?.("input,textarea,select"))&&!document.querySelector("#reviewCorrectionForm:not([hidden])")){
     const active=document.querySelector("[data-annual-stage].active")?.dataset.annualStage;
     if(annualClosingState(modal.dataset.clientId,year).started)renderAnnualClosingStage(active||"accounting");
   }
@@ -2184,9 +2198,6 @@ function renderAnnualAutoPanel(panel){
   runButton.hidden=panel.running||panel.recheck!=null||old;runButton.textContent=runs.length?"Repetir revisión":"Iniciar revisión";
   shell.querySelector("[data-auto-latest]").hidden=!old;
   // Memoria: solo con la revisión superada (última revisión completa y sin incidencias pendientes; los avisos no cuentan)
-  const memoria=shell.querySelector("[data-auto-memoria]"),superada=Boolean(run)&&!old&&run.results.length>=tasks.length&&annualRunOpenIncidents(run)===0;
-  memoria.hidden=panel.running||panel.recheck!=null||!run||old;memoria.disabled=!superada;
-  memoria.title=superada?"Descarga la memoria del modelo PYMES con los datos de la empresa":"Disponible cuando la revisión no tenga incidencias pendientes";
   if(panel.running)list.querySelector(".annual-auto-item.active")?.scrollIntoView({block:"nearest",behavior:"smooth"});
   renderAnnualAutoChip(panel);
 }
@@ -2319,13 +2330,13 @@ function openAnnualAutoReview(client,{run=false}={}){
   if(!panel){
     const shell=document.createElement("div");shell.className="annual-auto-shell";shell.hidden=true;
     shell.innerHTML=`<div class="annual-auto-backdrop" data-auto-close></div>
-      <section class="annual-auto" tabindex="-1" role="dialog" aria-modal="true" aria-label="Revisión automática del cierre de ${escapeHtml(client.name)}">
-        <header class="annual-auto-head"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2>Revisión automática del cierre</h2><small>${escapeHtml(client.name)}</small></div><div class="annual-auto-head-actions"><button type="button" class="annual-auto-min" data-auto-min aria-label="Minimizar" title="Minimizar para seguir trabajando">–</button><button type="button" class="modal-close" data-auto-close aria-label="Cerrar">×</button></div></header>
+      <section class="annual-auto" tabindex="-1" role="dialog" aria-modal="true" aria-label="Cierre contable de ${escapeHtml(client.name)}">
+        <header class="annual-auto-head"><div><p class="eyebrow">CIERRE ANUAL · ${year}</p><h2>Cierre contable</h2><small>${escapeHtml(client.name)}</small></div><div class="annual-auto-head-actions"><button type="button" class="annual-auto-min" data-auto-min aria-label="Minimizar" title="Minimizar para seguir trabajando">–</button><button type="button" class="modal-close" data-auto-close aria-label="Cerrar">×</button></div></header>
         <div class="annual-auto-progress"><div class="annual-auto-bar"><span data-auto-bar></span></div><strong data-auto-count>0/0</strong></div>
         <div class="annual-auto-status" data-auto-status></div>
         <p class="annual-auto-readonly" data-auto-readonly hidden>Revisión anterior, solo de consulta. Únicamente se puede modificar la última.</p>
         <ol class="annual-auto-list"></ol>
-        <footer class="annual-auto-foot"><small>Los pasos marcados con «Contabilidad» se revisan con la base de AMCOMTA del cliente; el resto, de momento, es una simulación.</small><div><button type="button" class="secondary-button" data-auto-latest hidden>Ver la última</button><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="annual-auto-memoria" data-auto-memoria hidden>Generar memoria</button><button type="button" class="primary blue-button" data-auto-close>Cerrar</button></div></footer>
+        <footer class="annual-auto-foot"><small>Los pasos marcados con «Contabilidad» se revisan con la base de AMCOMTA del cliente; el resto, de momento, es una simulación.</small><div><button type="button" class="secondary-button" data-auto-latest hidden>Ver la última</button><button type="button" class="secondary-button" data-auto-run hidden>Repetir revisión</button><button type="button" class="primary blue-button" data-auto-close>Cerrar</button></div></footer>
       </section>`;
     document.body.append(shell);
     panel={clientId,client,year,shell,chip:null,running:false,live:null,recheck:null,view:-1,open:new Set(),comments:new Set(),commenting:null};
@@ -2471,7 +2482,7 @@ async function setupAnnualClosingFolderSource(clientId){
       const selected=await window.showDirectoryPicker({mode:"read"});
       await saveHandle("annual-closings-folder",selected);
       annualClosingFilesCache=null;annualClosingFilesRoot=null;
-      await renderAnnualClosingFilesContent(clientId,true);
+      await renderAnnualClosingWorkspace(clientId,{force:true});
     }catch(error){if(error?.name!=="AbortError")panel.querySelector("small").textContent="No se pudo acceder a la carpeta seleccionada."}
   });
 }
@@ -2529,8 +2540,10 @@ function renderAnnualClosingStage(stageId){
   }).join("");
   document.querySelectorAll("[data-annual-stage]").forEach(button=>button.addEventListener("click",()=>renderAnnualClosingStage(button.dataset.annualStage)));
   const stage=annualClosingStages.find(item=>item.id===stageId),progress=annualStageProgress(state,stage);
+  modal.querySelector(".annual-closing-modal").classList.toggle("annual-wide",stage.id==="annual");
   if(stage.id==="review"){renderAnnualReviewContent(clientId,state,stage,progress);applyAnnualRecordLock(clientId);return}
-  if(stage.id==="annual"){renderAnnualClosingFilesContent(clientId);return}
+  if(stage.id==="annual"){renderAnnualClosingWorkspace(clientId);return}
+  if(stage.id==="accounting"){renderAnnualAccountingStage(clientId,state,stage,progress);applyAnnualRecordLock(clientId);return}
   document.querySelector("#annualStageContent").innerHTML=`
     <div class="annual-stage-summary"><div><small>PROGRESO DE LA ETAPA</small><h3>${stage.label}</h3></div>${annualProgressMarkup(progress)}</div>
     <div class="annual-checklist">${stage.tasks.map((task,index)=>`<label><input type="checkbox" data-annual-check="${index}" ${state[stage.id][index]?"checked":""}><span><strong>${escapeHtml(task)}</strong><small>${state[stage.id][index]?"Completado":"Pendiente"}</small></span></label>`).join("")}</div>`;

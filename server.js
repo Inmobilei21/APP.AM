@@ -338,6 +338,8 @@ function provinceName(code) {
     return spainLocations[code]?.name || String(code);
   } catch { return String(code); }
 }
+const annualAttachmentsFile = () => path.join(dataDirectory, "cierres-adjuntos.json");
+function loadAnnualAttachments() { try { const v = JSON.parse(fs.readFileSync(annualAttachmentsFile(), "utf8")); return v && typeof v === "object" ? v : {}; } catch { return {}; } }
 async function buildMemoria(client, year) {
   const JSZip = require("jszip");
   const meta = loadMetadata().clients.find(c => (c.id || c.name) === client || c.name === client) || { name: client };
@@ -645,6 +647,7 @@ const firmasDocs = require("./firmas-docs")({ dataDirectory, json, readJson, req
 const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
+const cuentasAnuales = require("./cuentas-anuales");
 const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties, loadDeclarations, loadMetadata });
 
 http.createServer((req, res) => {
@@ -1232,6 +1235,56 @@ http.createServer((req, res) => {
     if (!client) return json(res, 400, { error: "Indica el cliente." });
     return magnitudesResponse(client, Number(params.get("year")) || null).then(result => json(res, 200, result)).catch(error => { console.error("Magnitudes:", error.message); json(res, 500, { error: "No se pudo calcular el tipo de cuentas anuales." }); });
   }
+  // Balance y PyG (modelo PYMES) con la contabilidad del cliente, y los saldos para proponer la aplicación del resultado
+  if (requestPath === "/api/cierres/cuentas" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const client = cleanText(new URL(req.url, "http://x").searchParams.get("client"), 200);
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    return amcomta.load(client).then(record => {
+      if (!record) return json(res, 200, { connected: false });
+      const result = cuentasAnuales.build(record);
+      if (!result) return json(res, 200, { connected: true, needsUpload: true });
+      const s = record.cuentasAnuales.saldos || {}, sum = re => Math.round(Object.entries(s).filter(([c]) => re.test(c)).reduce((t, [, v]) => t + v, 0) * 100) / 100;
+      return json(res, 200, { connected: true, empresa: record.empresa, actualizado: record.actualizado, ...result, patrimonio: { capital: -sum(/^10[0-2]/), reservaLegal: -sum(/^112/), negativos: sum(/^121/), remanente: -sum(/^120/) } });
+    }).catch(error => { console.error("Cuentas anuales:", error.message); json(res, 500, { error: "No se pudieron leer las cuentas de la contabilidad." }); });
+  }
+  // Documentos del cierre anual adjuntados desde la app (acta firmada, acuse…): se guardan en el servidor, uno por
+  // documento y cliente. Los datos (nombre, tamaño, quién y cuándo) van en cierres-adjuntos.json.
+  if (requestPath === "/api/cierres/adjunto") {
+    const user = requireUser(req, res); if (!user) return;
+    const params = new URL(req.url, "http://x").searchParams, year = String(params.get("year") || ""), client = cleanText(params.get("client"), 200), doc = String(params.get("doc") || "");
+    if (!/^\d{4}$/.test(year) || !client || !/^[a-zA-Z]{2,40}$/.test(doc)) return json(res, 400, { error: "Datos no válidos." });
+    const folder = path.join(dataDirectory, "cierres-adjuntos", year, crypto.createHash("sha1").update(client).digest("hex").slice(0, 20)), file = path.join(folder, `${doc}.bin`);
+    const all = loadAnnualAttachments(), entry = all[year]?.[client]?.[doc];
+    const cleanName = value => String(value || "").replace(/[\\/:*?"<>|\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (req.method === "GET") {
+      if (!entry || !fs.existsSync(file)) return json(res, 404, { error: "No hay documento adjunto." });
+      res.writeHead(200, { "Content-Type": entry.type || "application/pdf", "Content-Disposition": `${params.get("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(entry.name)}`, "Cache-Control": "no-store" });
+      return fs.createReadStream(file).pipe(res);
+    }
+    const store = () => { fs.mkdirSync(path.dirname(annualAttachmentsFile()), { recursive: true }); fs.writeFileSync(annualAttachmentsFile(), JSON.stringify(all)); };
+    if (req.method === "POST") {
+      const name = cleanName(params.get("name")), type = String(req.headers["content-type"] || "application/pdf").split(";")[0].slice(0, 100);
+      if (!name) return json(res, 400, { error: "Indica el nombre del documento." });
+      return readBuffer(req, 40 * 1024 * 1024).then(buffer => {
+        if (!buffer.length) return json(res, 400, { error: "El archivo está vacío." });
+        fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(file, buffer);
+        ((all[year] ||= {})[client] ||= {})[doc] = { name, type, size: buffer.length, at: new Date().toISOString(), by: user.name || "" };
+        store(); return json(res, 200, all[year][client][doc]);
+      }).catch(() => json(res, 400, { error: "No se pudo adjuntar el documento (máximo 40 MB)." }));
+    }
+    if (req.method === "PUT") return readJson(req, 4096).then(input => {
+      const name = cleanName(input?.name);
+      if (!entry || !name) return json(res, 400, { error: "No se pudo cambiar el nombre." });
+      entry.name = name; store(); return json(res, 200, entry);
+    }).catch(() => json(res, 400, { error: "No se pudo cambiar el nombre." }));
+    if (req.method === "DELETE") {
+      try { fs.unlinkSync(file); } catch {}
+      if (all[year]?.[client]) { delete all[year][client][doc]; store(); }
+      return json(res, 200, { ok: true });
+    }
+    return json(res, 405, { error: "Método no permitido." });
+  }
   // Memoria de las cuentas anuales (modelo PYMES del despacho) con los datos del cliente
   if (requestPath === "/api/cierres/memoria" && req.method === "GET") {
     if (!requireUser(req, res)) return;
@@ -1257,7 +1310,10 @@ http.createServer((req, res) => {
     if (requestPath === "/api/cierres" && req.method === "GET") {
       const year = String(new URL(req.url, "http://x").searchParams.get("year") || "");
       if (!/^\d{4}$/.test(year)) return json(res, 400, { error: "Año no válido." });
-      return json(res, 200, load()[year] || {});
+      // Con los documentos adjuntados desde la app de cada cliente
+      const result = load()[year] || {}, attachments = loadAnnualAttachments()[year] || {};
+      for (const [client, docs] of Object.entries(attachments)) if (Object.keys(docs).length) result[client] = { ...(result[client] || {}), adjuntos: docs };
+      return json(res, 200, result);
     }
     const match = requestPath.match(/^\/api\/cierres\/(\d{4})\/(.+)$/);
     if (match && req.method === "PUT") {
@@ -1267,6 +1323,7 @@ http.createServer((req, res) => {
         if (!state || typeof state !== "object" || Array.isArray(state)) return json(res, 400, { error: "Datos no válidos." });
         const data = load(); data[year] = data[year] || {};
         const previous = data[year][client] || {};
+        delete state.adjuntos; // los adjuntos se guardan aparte (cierres-adjuntos.json)
         // Una vez iniciado, el cierre no vuelve a quedar sin iniciar por un guardado de otra pantalla desactualizada
         if (previous.started && !state.started) { state.started = true; state.startedDate = state.startedDate || previous.startedDate || ""; }
         data[year][client] = { ...state, updatedAt: new Date().toISOString() };
