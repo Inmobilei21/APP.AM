@@ -7138,3 +7138,16 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .acta-form-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .acta-form label.wide{grid-column:span 2}
 .acta-form label.wide:last-of-type{grid-column:span 3}
+/* Cierre anual a pantalla ancha: las barras de avance de las etapas van en la misma fila que el nombre de la empresa */
+@media(min-width:1101px){
+.annual-closing-shell .annual-closing-modal.annual-wide{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;grid-template-rows:auto auto minmax(0,1fr);column-gap:22px;align-items:center}
+.annual-closing-modal.annual-wide>.modal-heading{display:contents}
+.annual-closing-modal.annual-wide>.modal-heading>div{grid-column:1;grid-row:1;max-width:340px;min-width:0}
+.annual-closing-modal.annual-wide>.modal-heading>div h2{font-size:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.annual-closing-modal.annual-wide>.modal-heading>.modal-close{grid-column:3;grid-row:1}
+.annual-closing-modal.annual-wide>.annual-stage-tabs{grid-column:2;grid-row:1;margin:0}
+.annual-closing-modal.annual-wide>.annual-stage-tabs>button{padding:9px 12px}
+.annual-closing-modal.annual-wide>.annual-stage-tabs>button>span{margin-bottom:6px}
+.annual-closing-modal.annual-wide>.annual-record-lock{grid-column:1/-1;grid-row:2;margin-top:14px}
+.annual-closing-modal.annual-wide>.annual-stage-content{grid-column:1/-1;grid-row:3;align-self:stretch;height:100%;margin-top:16px}
+}
