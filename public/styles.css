@@ -6981,3 +6981,33 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .annual-auto-memoria{height:40px;padding:0 16px;border:0;border-radius:11px;background:#087443;color:#fff;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
 .annual-auto-memoria:hover:not(:disabled){filter:brightness(1.08)}
 .annual-auto-memoria:disabled{background:#e5e9f0;color:#8a94a8;cursor:not-allowed}
+
+/* Importar fichas de clientes desde Excel */
+.client-import-button{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 13px;border:1px solid #cfd7ea;border-radius:10px;background:#fff;color:var(--blue);font:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.client-import-button:hover{background:var(--blue);color:#fff;border-color:var(--blue)}
+.client-import-shell{position:fixed;inset:0;z-index:3300;display:grid;place-items:center;padding:16px}
+.client-import-backdrop{position:absolute;inset:0;background:rgba(10,26,63,.42)}
+.client-import{position:relative;width:min(900px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:#fff;border-radius:20px;box-shadow:0 30px 70px rgba(10,26,63,.3);overflow:hidden}
+.client-import>header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 22px 12px;height:auto!important}
+.client-import>header h2{margin:2px 0;font-size:20px}.client-import>header small{color:var(--muted);font-size:12px}
+.client-import-body{padding:0 22px 14px;overflow:auto;display:grid;gap:12px;min-height:0}
+.client-import-drop{display:grid;gap:4px;padding:16px;border:2px dashed #cfd7ea;border-radius:14px;background:#f7f9fd;cursor:pointer}
+.client-import-drop input{font:inherit;font-size:12px}
+.client-import-drop span{color:var(--muted);font-size:12px}
+.client-import-overwrite{display:flex;gap:8px;align-items:center;font-size:12.5px;color:#3d4a63;font-weight:600}
+.client-import-stats{display:flex;flex-wrap:wrap;gap:8px}
+.client-import-stats span{padding:8px 12px;border-radius:10px;background:#f3f6fc;font-size:12px;color:#536078}
+.client-import-stats b{color:var(--ink);font-size:14px;margin-right:3px}
+.client-import-stats .ok{background:#e9f8f0}.client-import-stats .warn{background:#fff4e5}
+.client-import-table{border:1px solid #e4e8f0;border-radius:12px;overflow:auto;max-height:45vh}
+.client-import-table table{width:100%;border-collapse:collapse;font-size:12px}
+.client-import-table th{position:sticky;top:0;background:#f3f6fc;text-align:left;padding:8px 10px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:#536078;z-index:1}
+.client-import-table td{padding:8px 10px;border-top:1px solid #eef1f6;vertical-align:top}
+.client-import-table td strong,.client-import-table td small{display:block}.client-import-table td small{color:var(--muted);font-size:11px}
+.client-import-chip{display:inline-block;margin:0 4px 4px 0;padding:2px 8px;border-radius:999px;background:#eef2ff;color:var(--blue);font-size:10.5px;font-weight:800}
+.client-import-missing{font-size:12px;color:#8a4b00}.client-import-missing ul{columns:2;margin:8px 0 0;padding-left:18px;color:#536078}
+.client-import-empty{color:var(--muted);font-size:13px;margin:0}
+.client-import-done{padding:16px;border-radius:12px;background:#e9f8f0;color:#087443}.client-import-done p,.client-import-done ul{color:#3d4a63;font-size:12.5px}
+.client-import>footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 22px;border-top:1px solid #edf0f5;background:#fafbfd}
+.client-import>footer small{color:var(--muted);font-size:11.5px}.client-import>footer>div{display:flex;gap:8px}
+@media(max-width:600px){.client-import-missing ul{columns:1}.client-import>footer{flex-direction:column;align-items:stretch}}
