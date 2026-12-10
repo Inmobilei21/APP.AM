@@ -7,7 +7,9 @@
 //  · Publicar ya o programar. Lo publicado se lee de la propia cuenta de Instagram.
 //  · Pedir un vídeo nuevo (tema de ideas.md o uno nuevo): queda en cola en marcas/<marca>/pedidos.md para que la IA
 //    lo haga con el motor; al aparecer en salida, sale en Pendientes.
-// API de Instagram con inicio de sesión de Instagram: INSTAGRAM_TOKEN (se renueva solo) e INSTAGRAM_USER_ID (opcional).
+// API de Instagram: INSTAGRAM_TOKEN e INSTAGRAM_USER_ID. Vale el token del inicio de sesión de Instagram (empieza por «IG»,
+// va contra graph.instagram.com y se renueva solo) o el token de usuario del sistema del inicio de sesión unificado de Meta
+// (empieza por «EAA», va contra graph.facebook.com y no caduca; con este, INSTAGRAM_USER_ID es el id de la cuenta de Instagram).
 // Instagram descarga el vídeo desde APP_PUBLIC_URL (por defecto https://app.asesoriamolinero.es)/ig-media/… (firmado).
 "use strict";
 const crypto = require("crypto");
@@ -15,7 +17,9 @@ const fs = require("fs");
 const path = require("path");
 
 const MODELO = process.env.ANTHROPIC_INSTAGRAM_MODEL || process.env.ANTHROPIC_BLOG_MODEL || "claude-opus-5-5";
-const IG = "https://graph.instagram.com/v23.0";
+const IG_INSTAGRAM = "https://graph.instagram.com/v23.0", IG_FACEBOOK = "https://graph.facebook.com/v23.0";
+// Token del inicio de sesión de Instagram («IG…») o de Meta / usuario del sistema («EAA…»).
+const esTokenInstagram = t => /^IG/.test(String(t || ""));
 const error = (status, message) => Object.assign(new Error(message), { status });
 const MARCA_DEFECTO = "propymes";
 const nombreValido = v => /^[a-z0-9][a-z0-9_-]{0,80}$/i.test(String(v || ""));
@@ -39,7 +43,7 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
     return env;
   }
   async function renovarToken() {
-    const env = String(process.env.INSTAGRAM_TOKEN || "").trim(), t = token(); if (!t) return;
+    const env = String(process.env.INSTAGRAM_TOKEN || "").trim(), t = token(); if (!t || !esTokenInstagram(t)) return;   // los de Meta no caducan
     let datos = {}; try { datos = JSON.parse(fs.readFileSync(tokenFile, "utf8")); } catch {}
     const base = crypto.createHash("sha256").update(env).digest("hex");
     if (datos.base === base && Date.now() - (datos.renovado || 0) < 6 * 864e5) return;
@@ -53,7 +57,8 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
   async function ig(ruta, { method = "GET", params = {} } = {}) {
     const t = token(); if (!t) throw error(503, "Falta conectar la cuenta de Instagram (INSTAGRAM_TOKEN en Railway).");
     const q = new URLSearchParams({ ...params, access_token: t });
-    const r = await fetch(`${IG}/${ruta}${method === "GET" ? `?${q}` : ""}`, { method, signal: AbortSignal.timeout(30000), ...(method === "GET" ? {} : { body: q }) });
+    const base = esTokenInstagram(t) ? IG_INSTAGRAM : IG_FACEBOOK;
+    const r = await fetch(`${base}/${ruta}${method === "GET" ? `?${q}` : ""}`, { method, signal: AbortSignal.timeout(30000), ...(method === "GET" ? {} : { body: q }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.error) throw error(502, `Instagram: ${d.error?.error_user_msg || d.error?.message || r.status}`);
     return d;
@@ -61,7 +66,20 @@ module.exports = function createInstagram({ dataDirectory, push, adminIds, json,
   let cuenta = null, cuentaAt = 0;
   async function miCuenta() {
     if (cuenta && Date.now() - cuentaAt < 30 * 60e3) return cuenta;
-    const d = await ig("me", { params: { fields: "user_id,username,name,profile_picture_url,followers_count,media_count" } });
+    const campos = "username,name,profile_picture_url,followers_count,media_count";
+    let d;
+    if (esTokenInstagram(token())) {
+      d = await ig("me", { params: { fields: `user_id,${campos}` } });
+    } else {
+      // Token de Meta: «me» es el usuario del sistema, así que se lee la cuenta de Instagram por su id.
+      let id = String(process.env.INSTAGRAM_USER_ID || "").trim();
+      if (!id) {
+        const p = await ig("me/accounts", { params: { fields: "instagram_business_account" } }).catch(() => ({}));
+        id = (p.data || []).map(x => x.instagram_business_account?.id).find(Boolean) || "";
+      }
+      if (!id) throw error(503, "Falta INSTAGRAM_USER_ID en Railway (el id de la cuenta de Instagram).");
+      d = { ...(await ig(id, { params: { fields: campos } })), user_id: id };
+    }
     cuenta = { id: String(process.env.INSTAGRAM_USER_ID || d.user_id || d.id), username: d.username, foto: d.profile_picture_url || "", seguidores: d.followers_count };
     cuentaAt = Date.now(); return cuenta;
   }
