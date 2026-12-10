@@ -4291,7 +4291,7 @@ function renderEntries(entries){
   document.querySelector("#folderCount").textContent=clientRoot?`${folders} ${folders===1?"cliente":"clientes"}${files?` · ${files} ${files===1?"archivo":"archivos"}`:""}`:`${entries.length} ${entries.length===1?"elemento":"elementos"}`;
   const grid=document.querySelector("#folderGrid");
   grid.innerHTML=entries.length
-    ? entries.map((entry,index)=>`<button class="folder-card" data-index="${index}" data-client="${escapeHtml(entry.name.toLocaleLowerCase("es"))}">${entry.kind==="directory"?archiveFolderIcon():documentTypeVisual(entry.name)}<span><strong>${escapeHtml(entry.name)}</strong><small>${entry.kind==="directory"?"Abrir carpeta":"Abrir documento"}</small></span></button>`).join("")
+    ? entries.map((entry,index)=>`<button class="folder-card" data-index="${index}" data-client="${escapeHtml(entry.name.toLocaleLowerCase("es"))}">${entry.kind==="directory"?archiveFolderIcon():documentTypeVisual(entry.name)}<span><strong title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</strong><small>${entry.kind==="directory"?"Abrir carpeta":"Abrir documento"}</small></span></button>`).join("")
     : `<div class="empty folder-empty"><span>▤</span><h4>Carpeta vacía</h4><p>No contiene documentos ni subcarpetas.</p></div>`;
   grid.querySelectorAll(".folder-card").forEach(card=>card.addEventListener("click",()=>openEntry(Number(card.dataset.index))));
 }

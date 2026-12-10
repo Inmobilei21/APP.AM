@@ -7221,3 +7221,8 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .af-dot.ok{background:#1f9d62}.af-dot.warn{background:#e0a106}.af-dot.bad{background:#d92d20}.af-dot.info{background:#7c8cf0}
 .af-note{font-size:9.5px;color:#6f7787;line-height:1.5}
 .af-traffic>div{padding:4px 10px}
+/* Tarjetas de carpetas y documentos: el nombre largo se corta con puntos suspensivos y no pisa el botón del ojo */
+.folder-card{min-width:0;overflow:hidden}
+.folder-card:has(.cf-ojo),.folder-card:has(.dp-ojo){padding-right:58px}
+.folder-card>span:has(>strong){flex:1;min-width:0;overflow:hidden}
+.folder-card>span:has(>strong)>strong,.folder-card>span:has(>strong)>small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
