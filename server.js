@@ -648,6 +648,7 @@ const portadaWeb = require("./portada-web")();
 const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, requireUser });
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 const cuentasAnuales = require("./cuentas-anuales");
+const analisisDatos = require("./analisis-datos");
 const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties, loadDeclarations, loadMetadata });
 
 http.createServer((req, res) => {
@@ -1234,6 +1235,32 @@ http.createServer((req, res) => {
     const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200);
     if (!client) return json(res, 400, { error: "Indica el cliente." });
     return magnitudesResponse(client, Number(params.get("year")) || null).then(result => json(res, 200, result)).catch(error => { console.error("Magnitudes:", error.message); json(res, 500, { error: "No se pudo calcular el tipo de cuentas anuales." }); });
+  }
+  // Análisis financiero trimestral: masas, Balance y PyG al cierre de cada trimestre de cada año guardado
+  if (requestPath === "/api/analisis" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const client = cleanText(new URL(req.url, "http://x").searchParams.get("client"), 200);
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    return amcomta.quartersOf(client).then(({ connected, record, years }) => {
+      const meta = loadMetadata().clients.find(c => (c.id || c.name) === client || c.name === client) || {};
+      json(res, 200, { connected, empresa: record?.empresa || meta.name || client, cif: meta.cif || "", actualizado: record?.actualizado || "", ejercicio: record?.cuentasAnuales?.ejercicio || "", años: analisisDatos.build(years) });
+    }).catch(error => { console.error("Análisis financiero:", error.message); json(res, 500, { error: "No se pudo preparar el análisis financiero." }); });
+  }
+  // Configuración del análisis de cada cliente: sector, indicadores elegidos y comentarios de cada informe
+  if (requestPath === "/api/analisis/config") {
+    if (!requireUser(req, res)) return;
+    const file = path.join(dataDirectory, "analisis-config.json");
+    const loadAll = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch { return {}; } };
+    const client = cleanText(new URL(req.url, "http://x").searchParams.get("client"), 200);
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    if (req.method === "GET") return json(res, 200, loadAll()[client] || {});
+    if (req.method === "PUT") return readJson(req, 256 * 1024).then(input => {
+      if (!input || typeof input !== "object" || Array.isArray(input)) return json(res, 400, { error: "Datos no válidos." });
+      const all = loadAll();all[client] = { sector: cleanText(input.sector, 40), indicadores: Array.isArray(input.indicadores) ? input.indicadores.map(id => cleanText(id, 40)).filter(Boolean).slice(0, 80) : null, comparar: cleanText(input.comparar, 20), comentarios: input.comentarios && typeof input.comentarios === "object" ? input.comentarios : {}, updatedAt: new Date().toISOString() };
+      fs.mkdirSync(dataDirectory, { recursive: true });fs.writeFileSync(file, JSON.stringify(all));
+      return json(res, 200, all[client]);
+    }).catch(() => json(res, 400, { error: "No se pudo guardar." }));
+    return json(res, 405, { error: "Método no permitido." });
   }
   // Balance y PyG (modelo PYMES) con la contabilidad del cliente, y los saldos para proponer la aplicación del resultado
   if (requestPath === "/api/cierres/cuentas" && req.method === "GET") {

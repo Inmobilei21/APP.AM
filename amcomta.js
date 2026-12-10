@@ -351,22 +351,32 @@ module.exports = function ({ dataDirectory }) {
     // Cuentas anuales (Balance y PyG): saldos del ejercicio agrupados por los 4 primeros dígitos, sin el asiento de
     // cierre ni el de regularización (el resultado se suma a la 129 al montar el balance). «apertura» = asiento de
     // apertura, que es el balance al cierre del ejercicio anterior. Positivo = deudor.
-    const saldos = {}, apertura = {};
+    const saldos = {}, apertura = {}, porTrimestre = { 1: {}, 2: {}, 3: {}, 4: {} };let ultimoMes = 0;
     for (const row of movimientos) {
       const fecha = isoDay(row.Fecha), code = text(row.Cuenta);if (!fecha || code.length !== digits || (pygYear && fecha.slice(0, 4) !== pygYear)) continue;
       const k = kinds.get(`${fecha}|${text(row.Asiento)}|${text(row.Contabilidad)}`);if (!k || k.cierre || k.reg || (k.p129 && k.pyg)) continue;
       const amount = money(row, "Importe Euro", "Importe"), signed = isTrue(row.Debe) || row.Debe === true ? amount : -amount, key = code.slice(0, 4);
       saldos[key] = (saldos[key] || 0) + signed;
       if (k.apertura) apertura[key] = (apertura[key] || 0) + signed;
+      const month = Number(fecha.slice(5, 7)), q = Math.ceil(month / 3);
+      porTrimestre[q][key] = (porTrimestre[q][key] || 0) + signed;
+      if (!k.apertura) ultimoMes = Math.max(ultimoMes, month);
+    }
+    // Saldos acumulados al final de cada trimestre (31/03, 30/06, 30/09 y 31/12), para el análisis trimestral
+    const trimestres = {}, acumulado = {};
+    for (const q of [1, 2, 3, 4]) {
+      if (q > Math.ceil(Math.max(ultimoMes, 1) / 3)) break;
+      for (const [key, value] of Object.entries(porTrimestre[q])) acumulado[key] = (acumulado[key] || 0) + value;
+      trimestres[q] = { ...acumulado };
     }
     const round = map => Object.fromEntries(Object.entries(map).map(([key, value]) => [key, Math.round(value * 100) / 100]).filter(([, value]) => value));
-    const cuentasAnuales = { ejercicio: pygYear, saldos: round(saldos), apertura: round(apertura) };
+    const cuentasAnuales = { ejercicio: pygYear, saldos: round(saldos), apertura: round(apertura), ultimoMes, trimestres: Object.fromEntries(Object.entries(trimestres).map(([q, map]) => [q, round(map)])) };
     return { empresa: text(general.Nombre), ejercicio: inicio ? inicio.getUTCFullYear() : "", digitos: digits, proveedores, clientes, gastos, ingresos, ingresoHabitual, retenciones, retencionesIrpf, nominas, trabajadores, terceros347, capital, resultados, resultadosEjercicio: pygYear, retencionesSoportadas, pagosACuenta, ivaEmitidas, ivaRecibidas, patrimonio, magnitudes, cuentasAnuales };
   }
 
   // Versión del resumen: al leer más datos de la base se sube y los resúmenes antiguos se
   // recalculan solos a partir del .MDB guardado, sin tener que volver a subirlo.
-  const VERSION = 16;
+  const VERSION = 17;
   const mdbFor = client => fileFor(client).replace(/\.json$/, ".mdb");
   // ¿La empresa de la base es la del cliente elegido? (evita guardar la base de otro cliente)
   const words = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ")
@@ -385,6 +395,7 @@ module.exports = function ({ dataDirectory }) {
     fs.writeFileSync(mdbFor(client), buffer);
     fs.writeFileSync(fileFor(client), JSON.stringify(record));
     try { rememberMagnitudes(client, summary.magnitudes); } catch {}
+    try { rememberQuarters(client, summary.cuentasAnuales, record.actualizado); } catch {}
     return withNewAccounts(record);
   }
   async function load(client) {
@@ -488,6 +499,26 @@ module.exports = function ({ dataDirectory }) {
   const magKey = client => String(client).toLocaleLowerCase("es");
   const loadMagnitudes = () => { try { return JSON.parse(fs.readFileSync(magnitudesFile(), "utf8")) || {}; } catch { return {}; } };
   const saveMagnitudes = data => { fs.mkdirSync(dataDirectory, { recursive: true }); const tmp = magnitudesFile() + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(data)); fs.renameSync(tmp, magnitudesFile()); };
+  // Histórico trimestral por años: cada vez que se lee una base se guardan sus cortes trimestrales, así se conservan
+  // los ejercicios anteriores aunque la base nueva solo traiga el año en curso.
+  const quartersFile = () => path.join(dataDirectory, "contabilidad-trimestral.json");
+  function loadQuarters() { try { return JSON.parse(fs.readFileSync(quartersFile(), "utf8")) || {}; } catch { return {}; } }
+  function rememberQuarters(client, cuentas, actualizado) {
+    if (!cuentas?.trimestres || !cuentas.ejercicio) return;
+    const all = loadQuarters(), key = magKey(client), entry = all[key] || {};
+    const value = { trimestres: cuentas.trimestres, ultimoMes: cuentas.ultimoMes || 0, actualizado: actualizado || "" };
+    // Un año ya cerrado no se pisa con datos más cortos (p. ej. una base antigua con menos meses)
+    const old = entry[cuentas.ejercicio];
+    if (old && (old.ultimoMes || 0) > value.ultimoMes) return;
+    if (JSON.stringify(old?.trimestres) === JSON.stringify(value.trimestres)) return;
+    entry[cuentas.ejercicio] = value;all[key] = entry;
+    fs.mkdirSync(path.dirname(quartersFile()), { recursive: true });fs.writeFileSync(quartersFile(), JSON.stringify(all));
+  }
+  async function quartersOf(client) {
+    const record = await load(client).catch(() => null);
+    if (record?.cuentasAnuales) try { rememberQuarters(client, record.cuentasAnuales, record.actualizado); } catch {}
+    return { connected: Boolean(record), record, years: loadQuarters()[magKey(client)] || {} };
+  }
   function rememberMagnitudes(client, magnitudes) {
     if (!magnitudes || !Object.keys(magnitudes).length) return;
     const all = loadMagnitudes(), entry = all[magKey(client)] || { auto: {}, manual: {} };let changed = false;
@@ -502,6 +533,7 @@ module.exports = function ({ dataDirectory }) {
   async function magnitudesOf(client) {
     const record = await load(client).catch(() => null);
     if (record?.magnitudes) rememberMagnitudes(client, record.magnitudes);
+    if (record?.cuentasAnuales) try { rememberQuarters(client, record.cuentasAnuales, record.actualizado); } catch {}
     const entry = loadMagnitudes()[magKey(client)] || { auto: {}, manual: {} };
     return { connected: Boolean(record), ejercicio: Number(record?.ejercicio) || null, auto: entry.auto || {}, manual: entry.manual || {} };
   }
@@ -534,5 +566,5 @@ module.exports = function ({ dataDirectory }) {
   function status() {
     return Object.fromEntries(records().filter(record => record.client).map(record => [record.client, { empresa: record.empresa || "", ejercicio: record.ejercicio || "", actualizado: record.actualizado || "" }]));
   }
-  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor, magnitudesOf, setManualMagnitude, rememberMagnitudes };
+  return { save, load, remove, summarize, sameCompany, addAccounts, pendingFichas, fichaResult, retryFicha, status, mayor, magnitudesOf, setManualMagnitude, rememberMagnitudes, quartersOf };
 };

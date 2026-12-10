@@ -157,4 +157,4 @@ function build(record) {
   return { ejercicio: Number(data.ejercicio) || null, balance: balance(saldos), balanceAnterior: anterior, pyg: pyg(data.saldos) };
 }
 
-module.exports = { build };
+module.exports = { build, balance, pyg };
