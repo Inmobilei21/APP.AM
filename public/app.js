@@ -5491,7 +5491,10 @@ setInterval(refreshSuggestions,15000);
   }
   function decorar(){
     if(!esEscritorio())return;
-    const layout=main.querySelector(".home-dashboard-layout");if(!layout||layout.dataset.e2)return;
+    const layout=main.querySelector(".home-dashboard-layout");if(!layout)return;
+    // Si ya estaba montado, basta con volver a marcar que se está en el inicio (sin la marca se veía la portada
+    // antigua vacía hasta recargar)
+    if(layout.dataset.e2){document.body.classList.add("e2-en-inicio");return}
     layout.dataset.e2="1";document.body.classList.add("e2-en-inicio");
     const metrics=layout.querySelector(".metrics"),rail=layout.querySelector(".home-activity-rail"),news=layout.querySelector(".news-portal");
 
@@ -5531,7 +5534,15 @@ setInterval(refreshSuggestions,15000);
   initHome=function(){const r=initOriginal.apply(this,arguments);decorar();return r};
   const syncOriginal=syncMobileNavigation;
   // Abrir o cerrar el chat no es cambiar de pantalla: el inicio conserva su diseño.
-  syncMobileNavigation=function(title="Inicio"){if(title!=="Inicio"&&title!=="Chat")document.body.classList.remove("e2-en-inicio");return syncOriginal.apply(this,arguments)};
+  syncMobileNavigation=function(title="Inicio"){
+    if(title!=="Inicio"&&title!=="Chat")document.body.classList.remove("e2-en-inicio");
+    const r=syncOriginal.apply(this,arguments);
+    requestAnimationFrame(marcarInicio);
+    return r;
+  };
+  // El diseño del inicio se aplica siempre que en pantalla esté el inicio ya montado, y solo entonces
+  function marcarInicio(){if(esEscritorio())document.body.classList.toggle("e2-en-inicio",Boolean(main.querySelector(".home-dashboard-layout[data-e2]")))}
+  new MutationObserver(marcarInicio).observe(main,{childList:true});
   const perfilOriginal=updateProfileButtons;
   updateProfileButtons=function(){const r=perfilOriginal.apply(this,arguments);usuario();return r};
   if(esEscritorio())decorar();
