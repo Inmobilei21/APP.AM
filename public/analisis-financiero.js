@@ -382,20 +382,31 @@ async function downloadPdf(button){
   finally{holder.remove();button.disabled=false;button.textContent=label}
 }
 
-// Botón en la ficha del cliente (solo empresas, en modo consulta)
-function syncButton(){
-  const actions=document.querySelector(".client-modal-heading-actions"),form=document.querySelector("#newClientForm");if(!actions||!form)return;
-  let button=actions.querySelector("[data-af-open]");
+// Botón en el apartado Clientes, junto a «Procesar facturas», al entrar en la carpeta de una empresa
+let clientsCache=null,clientsCacheAt=0;
+async function legalClientFor(folderName){
+  if(!clientsCache||Date.now()-clientsCacheAt>60000){try{clientsCache=await getAllClientMetadata();clientsCacheAt=Date.now()}catch{clientsCache=clientsCache||[]}}
+  // Se compara sin mayúsculas, tildes, puntos ni espacios: «Inmobilei 21, S.L» = «INMOBILEI 21, S.L.»
+  const norm=value=>String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const key=norm(folderName);if(!key)return null;
+  const client=clientsCache.find(item=>[item.id,item.name,typeof clientIdentity==="function"?clientIdentity(item):""].some(value=>norm(value)===key));
+  return client&&clientIsLegalEntity(client)?client:null;
+}
+let syncToken=0;
+async function syncButton(){
+  const anchor=document.querySelector("#openInvoiceProcessor"),title=document.querySelector("#folderName");if(!anchor||!title)return;
+  let button=document.querySelector("#openFinancialAnalysis");
   if(!button){
-    button=document.createElement("button");button.type="button";button.className="secondary-button af-open-button";button.dataset.afOpen="1";button.textContent="Análisis financiero";
-    button.addEventListener("click",()=>{const id=form.dataset.editing;if(id)openFinancialAnalysis(id,document.querySelector("#clientName")?.value||id)});
-    actions.insertBefore(button,actions.firstChild);
+    button=document.createElement("button");button.type="button";button.id="openFinancialAnalysis";button.className="upload-button af-open-button";button.hidden=true;button.textContent="📈 Análisis financiero";
+    button.addEventListener("click",()=>{if(button.dataset.client)openFinancialAnalysis(button.dataset.client,button.dataset.name)});
+    anchor.after(button);
   }
-  const viewing=form.classList.contains("client-view-mode")&&form.dataset.editing,legal=document.querySelector("#clientPersonType")?.value==="juridica";
-  const hide=!(viewing&&legal);if(button.hidden!==hide)button.hidden=hide;
+  const name=title.textContent,token=++syncToken,client=anchor.hidden?null:await legalClientFor(name);
+  if(token!==syncToken)return;
+  const hide=!client;if(button.hidden!==hide)button.hidden=hide;
+  if(client){button.dataset.client=client.id||client.name;button.dataset.name=client.name||name}
 }
 let syncQueued=false;
-new MutationObserver(()=>{if(syncQueued)return;syncQueued=true;requestAnimationFrame(()=>{syncQueued=false;syncButton()})}).observe(document.body,{subtree:true,attributes:true,attributeFilter:["class"],childList:true});
-document.addEventListener("change",event=>{if(event.target?.id==="clientPersonType")syncButton()});
+new MutationObserver(()=>{if(syncQueued)return;syncQueued=true;requestAnimationFrame(()=>{syncQueued=false;syncButton()})}).observe(document.body,{subtree:true,childList:true,characterData:true});
 window.FINANCIAL_INDICATORS=INDICATORS;
 })();
