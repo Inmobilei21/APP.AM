@@ -7264,3 +7264,26 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .task-attachment-chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px;font-weight:700}
 .task-attachment-chip:hover{background:#f3f5ff}
 .task-attach-drop{display:flex!important;flex-direction:column;align-items:center!important;justify-content:center}.task-attach-drop .task-attach-plus{margin:0 auto 2px}
+
+/* Formulario de tarea: la ✕ arriba a la derecha y todo más compacto para que quepa sin barra de desplazamiento */
+.task-modal .client-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.task-modal .client-modal-head h2{margin:4px 0 0}
+.task-modal .client-modal-head .modal-close{flex:0 0 38px;margin:0}
+@media(min-width:761px){
+  .task-modal-shell .task-modal{padding:22px 26px 20px;max-height:calc(100dvh - 24px)}
+  .task-modal .client-modal-head h2{font-size:21px}
+  .task-modal .task-form-grid{gap:11px 16px}
+  .task-modal .task-form-grid label{gap:5px;font-size:13px}
+  .task-modal .task-form-grid input,.task-modal .task-form-grid select,.task-modal .task-form-grid textarea{padding:9px 12px;border-radius:11px}
+  .task-modal .task-form-grid .task-client-combobox input{padding-left:40px}
+  .task-modal .task-form-grid label small{font-size:11px;line-height:1.3}
+  .task-modal .task-form-grid textarea{min-height:64px;height:64px}
+  .task-modal .task-attachments{padding:10px 12px;gap:8px}
+  .task-modal .task-attach-drop{flex-direction:row!important;gap:12px;padding:10px 14px;text-align:left}
+  .task-modal .task-attach-drop .task-attach-plus{width:36px;height:36px;font-size:24px;margin:0;flex:none}
+  .task-modal .task-attach-drop b{font-size:13px}
+  .task-modal .task-attach-drop small{display:none}
+  .task-modal .task-attach-list{max-height:118px;overflow:auto}
+  .task-modal .form-message:empty{display:none}
+  .task-modal .modal-actions{margin-top:12px;display:flex;justify-content:flex-end}
+}
