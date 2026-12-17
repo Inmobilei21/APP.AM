@@ -28,7 +28,7 @@
 .dn-nota p{margin:0 0 6px;white-space:pre-wrap;font-size:14px;line-height:1.45}
 .dn-nota small{color:#6b7787;font-size:12px}
 .dn-panel textarea{width:100%;box-sizing:border-box;min-height:92px;border:1px solid #d6dde6;border-radius:12px;padding:10px 12px;font:14px/1.4 Inter,system-ui,sans-serif;resize:vertical;color:#0f2846}
-.dn-panel textarea:focus{outline:2px solid rgba(37,99,235,.25);border-color:#93b4e8}
+.dn-panel textarea:focus{outline:2px solid rgba(31,52,112,.25);border-color:#93b4e8}
 .dn-acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;justify-content:flex-end}
 .dn-acciones button{border:0;border-radius:999px;padding:9px 14px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;background:#eef1f5;color:#0f2846}
 .dn-acciones .dn-principal{background:#0f2846;color:#fff}

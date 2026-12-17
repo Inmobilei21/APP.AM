@@ -688,7 +688,7 @@ async function openManagementModel(id){
   document.querySelector("#printManagementModel").addEventListener("click",()=>printManagementText(model.title,fillManagementModel(body.value)));
 }
 function fillManagementModel(text){const values={CLIENTE:document.querySelector("#managementModelName")?.value||"[CLIENTE]",SOCIEDAD:document.querySelector("#managementModelName")?.value||"[SOCIEDAD]",CIF_CLIENTE:document.querySelector("#managementModelCif")?.value||"[CIF_CLIENTE]",REPRESENTANTE:document.querySelector("#managementModelRepresentative")?.value||"[REPRESENTANTE]",FECHA:new Date().toLocaleDateString("es-ES")};return Object.entries(values).reduce((result,[key,value])=>result.replaceAll(`[${key}]`,value),text)}
-function printManagementText(title,text){const printWindow=window.open("","_blank");if(!printWindow)return;printWindow.opener=null;printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px/1.65 Arial,sans-serif;color:#172033;max-width:820px;margin:45px auto;padding:0 35px}h1{font-size:22px;border-bottom:2px solid #14279b;padding-bottom:12px}pre{font:inherit;white-space:pre-wrap}ol{padding-left:22px}small{color:#667085}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(title)}</h1><pre>${escapeHtml(text)}</pre></body></html>`);printWindow.document.close();printWindow.focus();setTimeout(()=>printWindow.print(),250)}
+function printManagementText(title,text){const printWindow=window.open("","_blank");if(!printWindow)return;printWindow.opener=null;printWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px/1.65 Arial,sans-serif;color:#172033;max-width:820px;margin:45px auto;padding:0 35px}h1{font-size:22px;border-bottom:2px solid #0A1A3F;padding-bottom:12px}pre{font:inherit;white-space:pre-wrap}ol{padding-left:22px}small{color:#667085}@media print{body{margin:0}}</style></head><body><h1>${escapeHtml(title)}</h1><pre>${escapeHtml(text)}</pre></body></html>`);printWindow.document.close();printWindow.focus();setTimeout(()=>printWindow.print(),250)}
 let workCatalog=null;
 let activeWorkArea="01";
 function renderWorkProcedures(){
@@ -5066,7 +5066,7 @@ async function renderInspections(){
   main.innerHTML=`<header><button class="menu" id="menu" aria-label="Abrir menú">☰</button><div><p class="eyebrow">GESTIÓN DEL DESPACHO</p><h1>Inspecciones</h1></div><button class="primary blue-button" id="newInspection" type="button" aria-controls="inspectionForm" aria-expanded="false">+ Nuevo</button></header>
   <style>
   #newInspection,#inspectionForm button{cursor:pointer;transition:background .15s,box-shadow .15s,transform .15s}
-  #newInspection:hover,#inspectionForm .blue-button:hover{background:#243bc0;box-shadow:0 4px 12px rgba(24,41,155,.18)}
+  #newInspection:hover,#inspectionForm .blue-button:hover{background:#1F3470;box-shadow:0 4px 12px rgba(10,26,63,.18)}
   #inspectionForm #cancelInspection:hover{background:#e9edf6;border-color:#bfc9dc}
   #newInspection:active,#inspectionForm button:active{transform:translateY(1px)}
   #newInspection:focus-visible,#inspectionForm button:focus-visible,.inspection-summary:focus-visible{outline:2px solid #5369da;outline-offset:3px}
@@ -5366,7 +5366,7 @@ setInterval(refreshSuggestions,15000);
     const acciones=document.createElement("section");acciones.className="m2-hoja";acciones.dataset.hoja="acciones";
     acciones.innerHTML=`<i class="m2-asa"></i><h3>¿Qué quieres hacer?</h3>
       ${op("tarea",I.mas,"#0A1A3F","#fff","Nueva tarea","Asigna trabajo a alguien del equipo")}
-      ${op("factura",I.factura,"#EEF1FF","#2F4BD6","Facturación","Emitir o revisar facturas")}
+      ${op("factura",I.factura,"#EEF1FF","#1F3470","Facturación","Emitir o revisar facturas")}
       ${op("cliente",I.cliente,"#F3EEFF","#6D4AE0","Nuevo cliente","Crear su ficha y documentación")}
       ${op("aviso",I.aviso,"#E8F6F0","#12805C","Recordatorio","Añadir una fecha a la agenda")}
       ${op("idea",I.idea,"#FFF6E6","#B7791F","Sugerencia","Propón una mejora para el despacho")}`;
@@ -5424,7 +5424,7 @@ setInterval(refreshSuggestions,15000);
     flecha:'<path d="m9 6 6 6-6 6"/>',candado:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',ayuda:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
     inicio:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.8V21h14V9.8"/>',perfil:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>'};
   const flecha=`<i class="c2-flecha">${svg(I.flecha,2)}</i>`;
-  const EQUIPO=[["ÁM","#2F4BD6"],["JC","#6D4AE0"],["AF","#12805C"],["FM","#B7791F"]];
+  const EQUIPO=[["ÁM","#1F3470"],["JC","#6D4AE0"],["AF","#12805C"],["FM","#B7791F"]];
 
   function decorarCliente(){
     if(!esMovil())return;
@@ -5497,7 +5497,7 @@ setInterval(refreshSuggestions,15000);
     ayuda:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',chispa:'<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
     tel:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/>',
     mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',mapa:'<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/>'};
-  const EQUIPO=[["ÁM","#2F4BD6"],["JC","#6D4AE0"],["AF","#12805C"],["FM","#B7791F"]];
+  const EQUIPO=[["ÁM","#1F3470"],["JC","#6D4AE0"],["AF","#12805C"],["FM","#B7791F"]];
   const e=escapeHtml,txt=(el,s)=>el?.querySelector(s)?.textContent.trim()||"";
 
   function decorarEscritorio(){
@@ -5523,7 +5523,7 @@ setInterval(refreshSuggestions,15000);
     <div class="cd2-ancho">
       <section class="cd2-flota">
         <button type="button" class="cd2-acc" data-cd2="docs"><span class="cd2-ic" style="background:#0A1A3F;color:#fff">${svg(I.carpeta)}</span><span><b>Mis documentos</b><small>Tu documentación siempre a mano</small></span><i class="cd2-fl">${svg(I.flecha,2)}</i></button>
-        <button type="button" class="cd2-acc" data-cd2="chat"><span class="cd2-ic" style="background:#EEF1FF;color:#2F4BD6">${svg(I.chat)}</span><span><b>Mensajes</b><small>Habla con tu asesor</small></span>${nuevos?`<em>${nuevos} nuevo${nuevos>1?"s":""}</em>`:`<i class="cd2-fl">${svg(I.flecha,2)}</i>`}</button>
+        <button type="button" class="cd2-acc" data-cd2="chat"><span class="cd2-ic" style="background:#EEF1FF;color:#1F3470">${svg(I.chat)}</span><span><b>Mensajes</b><small>Habla con tu asesor</small></span>${nuevos?`<em>${nuevos} nuevo${nuevos>1?"s":""}</em>`:`<i class="cd2-fl">${svg(I.flecha,2)}</i>`}</button>
         <button type="button" class="cd2-acc" data-cd2="chat"><span class="cd2-ic" style="background:#E8F6F0;color:#12805C">${svg(I.enviar)}</span><span><b>Nuevo mensaje</b><small>Consultas y solicitudes</small></span><i class="cd2-fl">${svg(I.flecha,2)}</i></button>
       </section>
       <div class="cd2-cuerpo">
@@ -5534,7 +5534,7 @@ setInterval(refreshSuggestions,15000);
         <aside class="cd2-lateral"><div class="cd2-lateral-in">
           <div class="cd2-tarjeta"><div class="cd2-tcab"><h3><i style="background:#FDF0F0;color:#D64545">${svg(I.doc,1.9)}</i>Últimos documentos<small>${docs.length}</small></h3><button type="button" data-cd2="docs">Ver todos →</button></div>
             <div class="cd2-lista">${docs.map(d=>`<div class="cd2-fila"><span class="cd2-pdf cd2-logo"><img src="/icons/${/\.(docx?|dotx?)$/i.test(d.titulo)?"word":/\.(xlsx?|xlsm|csv)$/i.test(d.titulo)?"excel":"pdf"}.png?v=1" alt="" draggable="false"></span><span class="cd2-txt"><b>${e(d.titulo)}</b><span>${e(d.ruta)}</span></span><time>${e(d.fecha)}</time></div>`).join("")||'<p class="cd2-vacio">Todavía no hay documentos.</p>'}</div></div>
-          <div class="cd2-tarjeta"><div class="cd2-tcab"><h3><i style="background:#EEF1FF;color:#2F4BD6">${svg(I.chat,1.9)}</i>Mensajes recientes<small>${msgs.length}</small></h3><button type="button" data-cd2="chat">Ir al chat →</button></div>
+          <div class="cd2-tarjeta"><div class="cd2-tcab"><h3><i style="background:#EEF1FF;color:#1F3470">${svg(I.chat,1.9)}</i>Mensajes recientes<small>${msgs.length}</small></h3><button type="button" data-cd2="chat">Ir al chat →</button></div>
             <div class="cd2-lista">${msgs.map(m=>`<div class="cd2-fila${/^hoy/i.test(m.fecha)?" cd2-nuevo-msg":""}"><span class="cd2-av">AM</span><span class="cd2-txt"><b>${e(m.de)}</b><p>${e(m.texto)}</p></span><time>${e(m.fecha)}</time></div>`).join("")||'<p class="cd2-vacio">No hay mensajes recientes.</p>'}</div></div>
         </div></aside>
       </div>
@@ -6077,7 +6077,7 @@ setInterval(refreshSuggestions,15000);
 /* ===== Chat de trabajadores: buscador, último mensaje y avatares de color ===== */
 (function(){
   if(typeof renderChatContacts!=="function")return;
-  const COLORES=["#2F4BD6","#6D4AE0","#12805C","#B7791F","#0E7490","#C2410C","#BE185D"];
+  const COLORES=["#1F3470","#6D4AE0","#12805C","#B7791F","#0E7490","#C2410C","#BE185D"];
   const color=nombre=>{let h=0;for(const ch of String(nombre))h=(h*31+ch.charCodeAt(0))>>>0;return COLORES[h%COLORES.length]};
   const LUPA='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
   let busqueda="";
@@ -6394,7 +6394,7 @@ setInterval(refreshSuggestions,15000);
     form.insertAdjacentHTML("afterbegin",`<button type="button" class="ch3-mas" aria-label="Adjuntar" aria-expanded="false">${ICO.clip}</button>
       <div class="ch3-menu" hidden>
         <button type="button" data-ch3="camara"><span style="background:#FDECEC;color:#D64545">${ICO.camara}</span>Cámara</button>
-        <button type="button" data-ch3="fotos"><span style="background:#EEF1FF;color:#2F4BD6">${ICO.fotos}</span>Fotos</button>
+        <button type="button" data-ch3="fotos"><span style="background:#EEF1FF;color:#1F3470">${ICO.fotos}</span>Fotos</button>
         <button type="button" data-ch3="pdf"><span style="background:#F2EEFF;color:#6D4AE0">${ICO.pdf}</span>Documento PDF</button>
       </div>
       <input type="file" class="ch3-in" data-in="camara" accept="image/*" capture="environment" hidden>
@@ -6689,7 +6689,7 @@ homeActivityEmpty=function(icon,title,text){
     form.insertAdjacentHTML("afterbegin",`<button type="button" class="cc-mas" aria-label="Adjuntar" aria-expanded="false">${ICO.mas}</button>
       <div class="cc-menu" hidden>
         <button type="button" data-cc="camara"><span style="background:#FDECEC;color:#D64545">${ICO.camara}</span>Cámara</button>
-        <button type="button" data-cc="fotos"><span style="background:#EEF1FF;color:#2F4BD6">${ICO.fotos}</span>Fotos</button>
+        <button type="button" data-cc="fotos"><span style="background:#EEF1FF;color:#1F3470">${ICO.fotos}</span>Fotos</button>
         <button type="button" data-cc="pdf"><span style="background:#F2EEFF;color:#6D4AE0">${ICO.pdf}</span>Documento PDF</button>
       </div>
       <input type="file" class="cc-in" data-in="camara" accept="image/*" capture="environment" hidden>

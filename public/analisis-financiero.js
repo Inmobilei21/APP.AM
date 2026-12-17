@@ -224,7 +224,7 @@ function lineChart(series,labels,{unit="€",height=170,width=700,title=""}={}){
   const pad={l:70,r:40,t:series.length>1?38:22,b:34},w=width-pad.l-pad.r,h=height-pad.t-pad.b,n=labels.length;
   const x=i=>pad.l+(n===1?w/2:i*w/(n-1)),y=v=>pad.t+h-(v-min)/(max-min)*h;
   const ticks=[min,min+(max-min)/2,max];
-  const colors=["#18299b","#1f9d62","#d97706","#b42318"];
+  const colors=["#0A1A3F","#1f9d62","#d97706","#b42318"];
   const fmt=v=>unit==="€"?`${num(v/1000,0)} k€`:formatValue(v,unit,true);
   return `<svg class="af-chart" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">${title?`<text x="${pad.l}" y="13" font-size="11" font-weight="700" fill="#172033">${esc(title)}</text>`:""}
     ${ticks.map(t=>`<line x1="${pad.l}" x2="${width-pad.r}" y1="${y(t)}" y2="${y(t)}" stroke="#e5e8ef"/><text x="${pad.l-6}" y="${y(t)+3}" font-size="9" text-anchor="end" fill="#6f7787">${esc(fmt(t))}</text>`).join("")}
@@ -238,7 +238,7 @@ function barChart(groups,labels,{height=190,width=700,title=""}={}){
   const values=groups.flatMap(g=>g.values).filter(v=>v!=null);if(!values.length)return"";
   let min=Math.min(0,...values),max=Math.max(0,...values);if(max===min)max=min+1;
   const pad={l:70,r:20,t:38,b:34},w=width-pad.l-pad.r,h=height-pad.t-pad.b,n=labels.length,slot=w/n,bw=Math.min(26,slot/(groups.length+1));
-  const y=v=>pad.t+h-(v-min)/(max-min)*h,colors=["#18299b","#7c8cf0","#1f9d62","#b42318"];
+  const y=v=>pad.t+h-(v-min)/(max-min)*h,colors=["#0A1A3F","#7c8cf0","#1f9d62","#b42318"];
   return `<svg class="af-chart" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">${title?`<text x="${pad.l}" y="13" font-size="11" font-weight="700" fill="#172033">${esc(title)}</text>`:""}
     ${[min,(min+max)/2,max].map(t=>`<line x1="${pad.l}" x2="${width-pad.r}" y1="${y(t)}" y2="${y(t)}" stroke="#e5e8ef"/><text x="${pad.l-6}" y="${y(t)+3}" font-size="9" text-anchor="end" fill="#6f7787">${num(t/1000,0)} k€</text>`).join("")}
     <line x1="${pad.l}" x2="${width-pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="#9aa1ae"/>

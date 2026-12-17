@@ -240,7 +240,7 @@
   }
 
   // ------------------------------------------------------------------ Mensajes: lista de asesores
-  const FICHAS = { alvaro: ["Álvaro Molinero", "Asesor fiscal", "#2F4BD6"], jesus: ["Jesús Carratalá", "Subvenciones y licitaciones", "#6D4AE0"],
+  const FICHAS = { alvaro: ["Álvaro Molinero", "Asesor fiscal", "#1F3470"], jesus: ["Jesús Carratalá", "Subvenciones y licitaciones", "#6D4AE0"],
     araceli: ["Araceli Frías", "IRPF", "#12805C"], francisco: ["Francisco Molinero", "IVA y Sociedades", "#B7791F"] };
   function asesores() {
     if (esPP()) return;
