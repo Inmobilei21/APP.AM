@@ -260,10 +260,11 @@
 
   // ------------------------------------------------------------------ Móvil: barra inferior siempre visible
   // Queda por encima del área de documentos y del chat; marca dónde se está y lleva a cada sitio desde cualquier pantalla.
-  const cerrarCapas = () => { if (typeof closeClientFiscalArea === "function") closeClientFiscalArea(); if (typeof closeClientChat === "function") closeClientChat(); document.querySelector(".pc-analisis-overlay")?.remove(); };
+  const cerrarCapas = () => { if (typeof closeClientFiscalArea === "function") closeClientFiscalArea(); if (typeof closeClientChat === "function") closeClientChat(); document.querySelector(".pc-analisis-overlay")?.remove(); document.querySelector(".fz-overlay")?.remove(); };
   document.addEventListener("click", e => {
     const b = e.target.closest?.("body > .c2-nav button"); if (!b) return;
     const i = [...b.parentElement.children].indexOf(b);
+    document.querySelector(".fz-overlay")?.remove(); // Finanzas se cierra al ir a cualquier otra pestaña
     if (i === 0) { cerrarCapas(); document.querySelector("#accountPanel")?.remove(); }
     else if (i === 1) { if (typeof closeClientChat === "function") closeClientChat(); if (document.querySelector(".client-fiscal-overlay")) e.stopImmediatePropagation(); }
     else if (i === 2) { if (typeof closeClientFiscalArea === "function") closeClientFiscalArea(); }
@@ -272,7 +273,7 @@
     const nav = document.querySelector("body > .c2-nav"); if (!nav) return;
     const activo = document.querySelector(".client-chat-overlay") ? 2 : document.querySelector(".client-fiscal-overlay") ? 1 : document.querySelector("#accountPanel") ? 3 : 0;
     [...nav.children].forEach((b, i) => { if (b.classList.contains("active") !== (i === activo)) b.classList.toggle("active", i === activo); });
-    document.body.classList.toggle("pc-barra-encima", Boolean(document.querySelector(".client-fiscal-overlay, .client-chat-overlay")));
+    document.body.classList.toggle("pc-barra-encima", Boolean(document.querySelector(".client-fiscal-overlay, .client-chat-overlay, .fz-overlay")));
   }
 
   let pendiente = false;

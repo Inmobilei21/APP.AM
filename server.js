@@ -649,6 +649,7 @@ const docNotas = require("./doc-notas")({ dataDirectory, json, readJson, require
 const portalDocs = require("./portal-docs")({ dataDirectory, davRequest, parseDavEntries, webdavProperties, loadMetadata });
 const cuentasAnuales = require("./cuentas-anuales");
 const analisisDatos = require("./analisis-datos");
+const finanzas = require("./finanzas");
 const cierreRevision = require("./cierre-revision")({ amcomta, davRequest, parseDavEntries, webdavProperties, loadDeclarations, loadMetadata });
 
 http.createServer((req, res) => {
@@ -1235,6 +1236,13 @@ http.createServer((req, res) => {
     const params = new URL(req.url, "http://x").searchParams, client = cleanText(params.get("client"), 200);
     if (!client) return json(res, 400, { error: "Indica el cliente." });
     return magnitudesResponse(client, Number(params.get("year")) || null).then(result => json(res, 200, result)).catch(error => { console.error("Magnitudes:", error.message); json(res, 500, { error: "No se pudo calcular el tipo de cuentas anuales." }); });
+  }
+  // Finanzas del área de cliente: ventas, compras, cobros y pagos pendientes y contactos, sacados de su contabilidad
+  if (requestPath === "/api/finanzas" && req.method === "GET") {
+    if (!requireUser(req, res)) return;
+    const client = cleanText(new URL(req.url, "http://x").searchParams.get("client"), 200);
+    if (!client) return json(res, 400, { error: "Indica el cliente." });
+    return amcomta.load(client).then(record => json(res, 200, finanzas.build(record))).catch(error => { console.error("Finanzas:", error.message); json(res, 500, { error: "No se pudieron leer los datos de la contabilidad." }); });
   }
   // Análisis financiero trimestral: masas, Balance y PyG al cierre de cada trimestre de cada año guardado
   if (requestPath === "/api/analisis" && req.method === "GET") {
