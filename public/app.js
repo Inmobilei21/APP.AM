@@ -3169,7 +3169,7 @@ function renderDeclarations(){
         </div>
       </div>
       <div class="tax-deadlines" id="taxDeadlines"></div>
-      <div class="tax-tabs-row tax-tabs-full"><div class="tax-tabs" role="tablist">${[...taxModels,...annualTaxModels].map(model=>`<button type="button" role="tab" data-tax-tab="${model}" class="${model===activeTaxModel?"active":""}">Modelo ${model}</button>`).join("")}</div></div>
+      <div class="tax-tabs-row tax-tabs-full"><div class="tax-tabs" role="tablist">${[...taxModels,...annualTaxModels].map(model=>`<button type="button" role="tab" data-tax-tab="${model}" class="${model===activeTaxModel?"active":""}" title="Modelo ${model}"><span class="tax-tab-word">Modelo </span>${model}</button>`).join("")}</div></div>
       <div class="tax-table-wrap"><table class="tax-table"><thead><tr id="taxTableHead">${declarationTableHeaders("tax",activeTaxModel)}</tr></thead><tbody id="taxRows"><tr><td colspan="10" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
     </section>`;
    bindHeader();

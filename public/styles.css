@@ -7156,11 +7156,11 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .af-shell{position:fixed;inset:0;z-index:3100;display:grid;place-items:center;padding:16px}
 .af-backdrop{position:absolute;inset:0;background:rgba(4,12,35,.58);backdrop-filter:blur(4px)}
 .af-modal{position:relative;width:min(1400px,calc(100vw - 32px));height:calc(100vh - 32px);background:#fff;border-radius:22px;box-shadow:0 30px 80px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden}
-.af-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line)}
-.af-head h2{margin:4px 0 0;font-size:21px}
+.af-modal>.af-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 24px;border-bottom:1px solid var(--line)}
+.af-modal>.af-head h2{margin:4px 0 0;font-size:21px}
 .af-head-actions{display:flex;align-items:center;gap:10px}
-.af-body{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr)}
-.af-side{border-right:1px solid var(--line);padding:18px;overflow:auto;display:flex;flex-direction:column;gap:14px;background:#fbfcfe}
+.af-modal>.af-body{flex:1;min-height:0;display:grid;grid-template-columns:320px minmax(0,1fr)}
+.af-modal .af-side{border-right:1px solid var(--line);padding:18px;overflow:auto;display:flex;flex-direction:column;gap:14px;background:#fbfcfe}
 .af-loading{color:var(--muted);font-size:14px}
 .af-empty{border:1px dashed #c3cbe0;border-radius:14px;padding:18px;background:#fff}.af-empty p{font-size:13px;color:var(--muted);margin:6px 0 0}
 .af-field{display:grid;gap:6px;font-size:12px;font-weight:800;color:#5b6579}
@@ -7300,3 +7300,11 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .tax-tabs-row.tax-tabs-full>.tax-tabs>button{flex:0 0 auto}
 @media(max-width:1100px){.declarations-heading>.tax-lock-inline{max-width:none;margin:0}}
 @media(max-width:760px){html body .declarations-heading>.tax-lock-inline{grid-column:1/-1}.tax-tabs-row.tax-tabs-full>.tax-tabs{flex-wrap:nowrap!important;overflow-x:auto!important}}
+
+/* Declaraciones: todos los modelos en una sola línea (se reparten el ancho; en pantallas estrechas se quita la
+   palabra «Modelo» para que quepan) */
+@media(min-width:761px){
+  .tax-tabs-row.tax-tabs-full>.tax-tabs{flex-wrap:nowrap!important;gap:6px!important;overflow:hidden!important}
+  .tax-tabs-row.tax-tabs-full>.tax-tabs>button{flex:1 1 auto!important;min-width:0!important;padding-left:6px!important;padding-right:6px!important;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;font-size:12.5px}
+}
+@media(min-width:761px) and (max-width:1560px){.tax-tabs-row.tax-tabs-full .tax-tab-word{display:none}}
