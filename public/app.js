@@ -3162,14 +3162,14 @@ function renderDeclarations(){
     <section class="declarations-panel">
       <div class="declarations-heading">
         ${declarationViewSelector()}
+        <div class="tax-lock-banner tax-lock-inline" id="taxLockBanner" hidden></div>
         <div class="control-period-selectors">
           <label class="quarter-selector"><span>Periodicidad</span><select id="taxType"><option value="trimestral">Trimestral</option><option value="mensual">Mensual</option></select></label>
           <label class="quarter-selector"><span>Periodo fiscal</span><select id="taxQuarter"></select></label>
         </div>
       </div>
       <div class="tax-deadlines" id="taxDeadlines"></div>
-      <div class="tax-tabs-row"><div class="tax-tabs" role="tablist">${[...taxModels,...annualTaxModels].map(model=>`<button type="button" role="tab" data-tax-tab="${model}" class="${model===activeTaxModel?"active":""}">Modelo ${model}</button>`).join("")}</div>
-      <div class="tax-lock-banner" id="taxLockBanner" hidden></div></div>
+      <div class="tax-tabs-row tax-tabs-full"><div class="tax-tabs" role="tablist">${[...taxModels,...annualTaxModels].map(model=>`<button type="button" role="tab" data-tax-tab="${model}" class="${model===activeTaxModel?"active":""}">Modelo ${model}</button>`).join("")}</div></div>
       <div class="tax-table-wrap"><table class="tax-table"><thead><tr id="taxTableHead">${declarationTableHeaders("tax",activeTaxModel)}</tr></thead><tbody id="taxRows"><tr><td colspan="10" class="table-empty">Cargando clientes…</td></tr></tbody></table></div>
     </section>`;
    bindHeader();
