@@ -247,7 +247,8 @@ module.exports = function createWebDespacho({ dataDirectory, loadCollection, sav
   // ------------------------------------------------------------------ Rutas
   const conClave = (req, res) => {
     if (!clave) { json(res, 503, { error: "Falta WEB_ADJUNTOS_CLAVE" }); return false; }
-    if (!claveValida(req.headers["x-web-clave"])) { json(res, 401, { error: "No autorizado" }); return false; }
+    // «X-Web-Token» es la misma clave con otro nombre: así la tarea semanal del blog la recibe guardada como secreto de red.
+    if (!claveValida(req.headers["x-web-clave"] || req.headers["x-web-token"])) { json(res, 401, { error: "No autorizado" }); return false; }
     return true;
   };
   const fallo = res => e => json(res, e.status && e.status < 600 ? e.status : 502, { error: e.message || "No se pudo completar." });
