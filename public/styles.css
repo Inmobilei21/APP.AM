@@ -7240,3 +7240,27 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 }
 @keyframes curva-espera{from{clip-path:inset(50%)}to{clip-path:none}}
 .client-import-chip.new{background:#fff3dc;color:#8a5a00}
+
+/* ---- Tareas: documentos adjuntos */
+.task-attachments{grid-column:1/-1;border:1px solid #e1e5ee;border-radius:16px;background:#f8f9fc;padding:14px 16px;display:grid;gap:10px}
+.task-attachments-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.task-attachments-head strong{font-size:15px}.task-attachments-head span{font-size:12px;font-weight:800;color:var(--blue)}
+.task-attach-drop{display:grid;justify-items:center;text-align:center;gap:4px;border:2px dashed #c3cbe0;border-radius:14px;background:#fff;padding:18px 16px;cursor:pointer;color:#5b6579;transition:.15s}
+.task-attach-drop:hover,.task-attach-drop.over{border-color:#6f7ff0;background:#f3f5ff}
+.task-attach-plus{width:44px;height:44px;border-radius:50%;background:#eef1ff;color:var(--blue);display:grid;place-items:center;font-size:28px;font-weight:500;line-height:1}
+.task-attach-drop b{font-size:13.5px;color:var(--ink)}.task-attach-drop small{font-size:12px}
+.task-attach-list{display:grid;gap:6px}
+.task-attach-item{display:grid;grid-template-columns:24px minmax(0,1fr) 30px;align-items:center;gap:8px;border:1px solid #e1e5ee;border-radius:10px;background:#fff;padding:7px 8px 7px 10px}
+.task-attach-item.error{border-color:#f1b0aa;background:#fff5f4}
+.task-attach-name{min-width:0}
+.task-attach-name strong,.task-attach-name a{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;color:var(--ink)}
+.task-attach-name a{color:var(--blue);text-decoration:none}.task-attach-name a:hover{text-decoration:underline}
+.task-attach-name small{display:block;font-size:11.5px;color:var(--muted)}
+.task-attach-item.error small{color:#b42318}
+.task-attach-item button{width:28px;height:28px;border:0;border-radius:8px;background:#f0f2f6;color:#6f7787;font-size:17px;cursor:pointer}
+.task-attach-item button:hover{background:#fdecea;color:#b42318}
+.task-attachments-row{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.task-attachment-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;border:1px solid #dfe4ef;border-radius:999px;background:#fff;padding:3px 9px;font-size:11.5px;color:var(--blue);text-decoration:none}
+.task-attachment-chip b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px;font-weight:700}
+.task-attachment-chip:hover{background:#f3f5ff}
+.task-attach-drop{display:flex!important;flex-direction:column;align-items:center!important;justify-content:center}.task-attach-drop .task-attach-plus{margin:0 auto 2px}

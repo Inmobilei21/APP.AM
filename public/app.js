@@ -1532,6 +1532,11 @@ async function getTaskClientNames(){
   }catch{}
   return [...names].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"}));
 }
+function taskAttachmentUrl(taskId,fileId){return `/api/tasks/adjunto?task=${encodeURIComponent(taskId)}&id=${encodeURIComponent(fileId)}`}
+function taskAttachmentsMarkup(task){
+  const files=Array.isArray(task.attachments)?task.attachments.filter(item=>item?.id):[];
+  return files.length?`<div class="task-attachments-row">${files.map(item=>`<a class="task-attachment-chip" href="${taskAttachmentUrl(task.id,item.id)}" target="_blank" rel="noopener" draggable="false" title="${escapeHtml(item.name)}"><span aria-hidden="true">📎</span><b>${escapeHtml(item.name)}</b></a>`).join("")}</div>`:"";
+}
 function taskCardMarkup(task){
   const countdown=taskCountdown(task.finalDate);
   const concept=task.workTitle||task.customConcept||task.concept||"Sin concepto",progress=taskChecklistProgress(task);
@@ -1540,6 +1545,7 @@ function taskCardMarkup(task){
     <h4>${escapeHtml(task.client||"Sin cliente")}</h4>
     <div class="task-deadline"><span>Plazo: ${taskDateLabel(task.finalDate)}</span><strong class="${countdown.className}">${countdown.label}</strong></div>
     ${task.description?`<p>${escapeHtml(task.description)}</p>`:""}
+    ${taskAttachmentsMarkup(task)}
     ${task.link&&/^https?:\/\//i.test(task.link)?`<a class="task-link" href="${escapeHtml(task.link)}" target="_blank" rel="noopener noreferrer">Abrir publicación ↗</a>`:""}
     ${progress.total?`<section class="task-checklist"><div class="task-progress-head"><strong>Proceso</strong><span>${progress.done}/${progress.total} · ${progress.percent}%</span></div><div class="task-progress-track"><i style="width:${progress.percent}%"></i></div><div class="task-step-list">${progress.steps.map((step,index)=>`<label><input type="checkbox" data-task-step="${escapeHtml(task.id)}" data-step-index="${index}" ${step.done?"checked":""}><span>${escapeHtml(step.text)}</span></label>`).join("")}</div></section>`:""}
     <div class="task-assignee"><span>${escapeHtml(workerInitials(task.assigned||"—"))}</span><small>${escapeHtml(task.assigned||"Sin encargado")}</small></div>
@@ -1625,6 +1631,7 @@ async function renderTasks(){
             <label class="task-remind-field">Avisarme<span class="task-remind-inputs"><input id="taskRemindDate" type="date" aria-label="Día del aviso"><input id="taskRemindTime" type="time" aria-label="Hora del aviso"></span><small>Opcional: a esa hora te sale el aviso en la esquina de la pantalla y en el móvil.</small></label>
             <label class="task-description-field">Descripción<textarea id="taskDescription" rows="4" maxlength="600" placeholder="Información útil para orientar la tarea"></textarea></label>
             <section class="task-form-checklist" id="taskFormChecklist" hidden><div><strong>Pasos del trabajo</strong><span id="taskFormStepCount"></span></div><div id="taskFormStepList"></div><button type="button" id="addTaskStep">＋ Añadir paso particular</button></section>
+            <section class="task-attachments" id="taskAttachments"><div class="task-attachments-head"><strong>Documentos adjuntos</strong><span id="taskAttachCount">Sin documentos</span></div><label class="task-attach-drop" id="taskAttachDrop"><input type="file" id="taskAttachInput" multiple hidden><span class="task-attach-plus" aria-hidden="true">+</span><b>Arrastra aquí los documentos o pulsa para adjuntarlos</b><small>Puedes añadir todos los que necesites (máximo 40 MB cada uno).</small></label><div class="task-attach-list" id="taskAttachList"></div></section>
           </div>
           <p class="form-message" id="taskFormMessage"></p>
           <div class="modal-actions"><button class="task-cancel-button" type="button" data-close-task><span aria-hidden="true">×</span> Cancelar</button><button class="primary blue-button" id="taskSaveButton" type="submit">Guardar tarea</button></div>
@@ -1677,6 +1684,8 @@ async function renderTasks(){
     document.querySelector("#taskConceptSearch").value=task?.workTitle||task?.customConcept||task?.concept||"";
     document.querySelector("#taskWorkId").value=task?.workId||"";
     taskFormSteps=Array.isArray(task?.checklist)?task.checklist.map(step=>({...step})):[];renderTaskFormSteps();
+    taskFormFiles=Array.isArray(task?.attachments)?task.attachments.map(item=>({...item})):[];taskFormRemoved=[];renderTaskFormFiles();
+    document.querySelector("#taskFormMessage").textContent="";
     document.querySelector("#taskFinalDate").value=task?.finalDate||"";
     const remind=String(task?.remindAt||"");document.querySelector("#taskRemindDate").value=remind.slice(0,10);document.querySelector("#taskRemindTime").value=remind.slice(11,16);
     document.querySelector("#taskDescription").value=task?.description||"";
@@ -1694,13 +1703,39 @@ async function renderTasks(){
   applyMobileTaskStage();
   taskEditHandler=id=>{const task=getTasks().find(item=>item.id===id);if(task)openTaskForm(task)};
   function renderTaskFormSteps(){
-    const shell=document.querySelector("#taskFormChecklist"),list=document.querySelector("#taskFormStepList");shell.hidden=false;
+    // Los pasos ya no se editan en el formulario (en su lugar van los documentos adjuntos); los del trabajo elegido
+    // se siguen guardando con la tarea y se marcan desde su tarjeta
+    const shell=document.querySelector("#taskFormChecklist"),list=document.querySelector("#taskFormStepList");shell.hidden=true;
     document.querySelector("#taskFormStepCount").textContent=taskFormSteps.length?`${taskFormSteps.filter(step=>step.done).length}/${taskFormSteps.length}`:"Sin pasos";
     list.innerHTML=taskFormSteps.length?taskFormSteps.map((step,index)=>`<div><input type="checkbox" data-form-step-check="${index}" ${step.done?"checked":""}><input type="text" data-form-step-text="${index}" value="${escapeHtml(step.text)}" maxlength="240"><button type="button" data-remove-form-step="${index}" aria-label="Eliminar paso">×</button></div>`).join(""):'<p class="task-no-steps">Selecciona un trabajo o añade pasos particulares.</p>';
     list.querySelectorAll("[data-form-step-check]").forEach(input=>input.addEventListener("change",()=>{taskFormSteps[Number(input.dataset.formStepCheck)].done=input.checked;renderTaskFormSteps()}));
     list.querySelectorAll("[data-form-step-text]").forEach(input=>input.addEventListener("input",()=>taskFormSteps[Number(input.dataset.formStepText)].text=input.value));
     list.querySelectorAll("[data-remove-form-step]").forEach(button=>button.addEventListener("click",()=>{taskFormSteps.splice(Number(button.dataset.removeFormStep),1);renderTaskFormSteps()}));
   }
+  // Documentos adjuntos: los ya guardados ({id,name,size,type}) y los nuevos, que llevan su archivo y se suben al guardar
+  let taskFormFiles=[],taskFormRemoved=[];
+  const attachDrop=document.querySelector("#taskAttachDrop"),attachInput=document.querySelector("#taskAttachInput");
+  const fileSize=bytes=>bytes<1048576?`${Math.max(1,Math.round(bytes/1024))} KB`:`${new Intl.NumberFormat("es-ES",{maximumFractionDigits:1}).format(bytes/1048576)} MB`;
+  function renderTaskFormFiles(){
+    const list=document.querySelector("#taskAttachList");
+    document.querySelector("#taskAttachCount").textContent=taskFormFiles.length?`${taskFormFiles.length} documento${taskFormFiles.length===1?"":"s"}`:"Sin documentos";
+    list.innerHTML=taskFormFiles.map((item,index)=>`<div class="task-attach-item${item.error?" error":""}"><span class="task-attach-icon" aria-hidden="true">📎</span><span class="task-attach-name">${item.file?`<strong title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</strong>`:`<a href="${taskAttachmentUrl(form.dataset.editTaskId,item.id)}" target="_blank" rel="noopener" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</a>`}<small>${item.error?escapeHtml(item.error):`${fileSize(item.size||0)}${item.file?" · se sube al guardar":""}`}</small></span><button type="button" data-remove-attach="${index}" aria-label="Quitar documento" title="Quitar">×</button></div>`).join("");
+    list.querySelectorAll("[data-remove-attach]").forEach(button=>button.addEventListener("click",()=>{const[removed]=taskFormFiles.splice(Number(button.dataset.removeAttach),1);if(removed&&!removed.file)taskFormRemoved.push(removed);renderTaskFormFiles()}));
+  }
+  function addTaskFormFiles(files){
+    for(const file of files||[]){
+      if(!file||(!file.size&&!file.type))continue; // carpetas arrastradas
+      taskFormFiles.push({name:file.name,size:file.size,type:file.type,file,error:file.size>40*1048576?"Supera los 40 MB: no se podrá subir":""});
+    }
+    renderTaskFormFiles();
+  }
+  attachInput.addEventListener("change",()=>{addTaskFormFiles(attachInput.files);attachInput.value=""});
+  ["dragenter","dragover"].forEach(type=>attachDrop.addEventListener(type,event=>{event.preventDefault();event.stopPropagation();attachDrop.classList.add("over")}));
+  ["dragleave","dragend"].forEach(type=>attachDrop.addEventListener(type,()=>attachDrop.classList.remove("over")));
+  attachDrop.addEventListener("drop",event=>{event.preventDefault();event.stopPropagation();attachDrop.classList.remove("over");addTaskFormFiles(event.dataTransfer?.files)});
+  // Soltar un archivo en cualquier parte del formulario también lo adjunta (y no abre el archivo en el navegador)
+  form.addEventListener("dragover",event=>{if([...(event.dataTransfer?.types||[])].includes("Files"))event.preventDefault()});
+  form.addEventListener("drop",event=>{if(!event.dataTransfer?.files?.length)return;event.preventDefault();addTaskFormFiles(event.dataTransfer.files)});
   document.querySelector("#addTaskStep").addEventListener("click",()=>{taskFormSteps.push({id:`step-${Date.now()}`,text:"Nuevo paso",done:false});renderTaskFormSteps();document.querySelector("[data-form-step-text]:last-of-type")?.select()});
   document.querySelector("#taskConceptSearch").addEventListener("change",event=>{
     const title=event.target.value.trim(),work=allWorkProcedures().find(item=>item.title.localeCompare(title,"es",{sensitivity:"base"})===0);
@@ -1709,8 +1744,29 @@ async function renderTasks(){
     else taskFormSteps=[];
     renderTaskFormSteps();
   });
-  form.addEventListener("submit",event=>{
+  form.addEventListener("submit",async event=>{
     event.preventDefault();
+    // Primero se suben los documentos nuevos; si alguno falla, la tarea no se guarda para no perderlo sin avisar
+    const saveButton=document.querySelector("#taskSaveButton"),message=document.querySelector("#taskFormMessage"),saveLabel=saveButton.textContent;
+    const taskId=form.dataset.editTaskId||`task-${Date.now()}-${Math.random().toString(36).slice(2,7)}`;
+    const pendingFiles=taskFormFiles.filter(item=>item.file);
+    if(pendingFiles.some(item=>item.error)){message.className="form-message error";message.textContent="Quita los documentos que superan los 40 MB antes de guardar.";return}
+    if(pendingFiles.length){
+      saveButton.disabled=true;let uploaded=0;
+      try{
+        for(const item of pendingFiles){
+          saveButton.textContent=`Subiendo ${++uploaded} de ${pendingFiles.length}…`;
+          const response=await fetch(`/api/tasks/adjunto?task=${encodeURIComponent(taskId)}&name=${encodeURIComponent(item.name)}`,{method:"POST",credentials:"same-origin",headers:{"Content-Type":item.type||"application/octet-stream"},body:item.file});
+          if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error||`No se pudo subir «${item.name}».`);
+          const saved=await response.json();delete item.file;Object.assign(item,{id:saved.id,name:saved.name,size:saved.size,type:saved.type});
+        }
+      }catch(error){
+        form.dataset.editTaskId=form.dataset.editTaskId||"";renderTaskFormFiles();
+        message.className="form-message error";message.textContent=`${error.message} La tarea no se ha guardado; vuelve a intentarlo.`;
+        saveButton.disabled=false;saveButton.textContent=saveLabel;return;
+      }
+      saveButton.disabled=false;saveButton.textContent=saveLabel;
+    }
     const conceptTitle=document.querySelector("#taskConceptSearch").value.trim(),selectedWork=allWorkProcedures().find(item=>item.title.localeCompare(conceptTitle,"es",{sensitivity:"base"})===0),workId=selectedWork?.id||"";
     const taskData={
       client:document.querySelector("#taskClient").value.trim(),
@@ -1722,14 +1778,18 @@ async function renderTasks(){
       customConcept:workId?"":conceptTitle,
       checklist:taskFormSteps.filter(step=>step.text.trim()).map(step=>({...step,text:step.text.trim()})),
       description:document.querySelector("#taskDescription").value.trim(),
+      attachments:taskFormFiles.filter(item=>item.id).map(({id,name,size,type})=>({id,name,size,type})),
       finalDate:document.querySelector("#taskFinalDate").value,
       // Aviso: con solo la hora se avisa el día de hoy; con solo el día, a las 9:00.
       remindAt:(()=>{const time=document.querySelector("#taskRemindTime").value,date=document.querySelector("#taskRemindDate").value||(time?localDateKey(new Date()):"");return date?`${date}T${time||"09:00"}`:""})(),
     };
     const tasks=getTasks(),existing=tasks.find(item=>item.id===form.dataset.editTaskId);
     if(existing){Object.assign(existing,taskData);const progress=taskChecklistProgress(existing);if(progress.total)existing.status=progress.done===0?"pending":progress.done===progress.total?"done":"progress";syncTaskToAnnualCorrection(existing)}
-    else{const created={id:`task-${Date.now()}-${Math.random().toString(36).slice(2,7)}`,startDate:new Date().toISOString(),creatorId:signedInUser?.id||"",...taskData,status:"pending"},progress=taskChecklistProgress(created);if(progress.total&&progress.done)created.status=progress.done===progress.total?"done":"progress";tasks.push(created)}
-    saveTasks(tasks);close();renderTaskBoard();
+    else{const created={id:taskId,startDate:new Date().toISOString(),creatorId:signedInUser?.id||"",...taskData,status:"pending"},progress=taskChecklistProgress(created);if(progress.total&&progress.done)created.status=progress.done===progress.total?"done":"progress";tasks.push(created)}
+    saveTasks(tasks);
+    // Los documentos quitados de una tarea ya guardada se borran del servidor
+    taskFormRemoved.forEach(item=>apiJson(`${taskAttachmentUrl(taskId,item.id)}`,{method:"DELETE"}).catch(()=>{}));taskFormRemoved=[];
+    close();renderTaskBoard();
   });
 }
 

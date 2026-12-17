@@ -1386,6 +1386,41 @@ http.createServer((req, res) => {
     }).catch(()=>json(res,400,{error:"No se pudo guardar la notificación y su tarea. Puedes volver a intentarlo."}));
   }
 
+  // Documentos adjuntos a una tarea: se guardan en el servidor, cada uno con su id; la tarea lleva la lista
+  // (attachments: [{ id, name, size, type }]).
+  if (requestPath === "/api/tasks/adjunto") {
+    const user = requireUser(req, res);if (!user) return;
+    const params = new URL(req.url, "http://x").searchParams, taskId = cleanText(params.get("task"), 160), fileId = String(params.get("id") || "");
+    if (!taskId || /[\\/]|\.\./.test(taskId)) return json(res, 400, { error: "Tarea no válida." });
+    const folder = path.join(dataDirectory, "tareas-adjuntos", crypto.createHash("sha1").update(taskId).digest("hex").slice(0, 24));
+    const safeId = /^[a-z0-9]{6,40}$/.test(fileId) ? fileId : "";
+    if (req.method === "POST") {
+      const name = String(params.get("name") || "").replace(/[\\/:*?"<>|\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+      if (!name) return json(res, 400, { error: "Indica el nombre del documento." });
+      const type = String(req.headers["content-type"] || "application/octet-stream").split(";")[0].slice(0, 100);
+      return readBuffer(req, 40 * 1024 * 1024).then(buffer => {
+        if (!buffer.length) return json(res, 400, { error: "El archivo está vacío." });
+        const id = crypto.randomBytes(9).toString("hex");
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, `${id}.bin`), buffer);
+        const meta = { id, name, size: buffer.length, type, at: new Date().toISOString(), by: user.name || "" };
+        fs.writeFileSync(path.join(folder, `${id}.json`), JSON.stringify(meta));
+        return json(res, 200, meta);
+      }).catch(() => json(res, 400, { error: "No se pudo adjuntar el documento (máximo 40 MB)." }));
+    }
+    if (!safeId) return json(res, 400, { error: "Documento no válido." });
+    const file = path.join(folder, `${safeId}.bin`), metaFile = path.join(folder, `${safeId}.json`);
+    if (req.method === "GET") {
+      let meta = null;try { meta = JSON.parse(fs.readFileSync(metaFile, "utf8")); } catch {}
+      if (!meta || !fs.existsSync(file)) return json(res, 404, { error: "El documento ya no está disponible." });
+      // Solo se abren dentro del navegador los tipos seguros; el resto se descarga
+      const inline = /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/plain)$/.test(meta.type) && !params.get("download");
+      res.writeHead(200, { "Content-Type": inline ? meta.type : "application/octet-stream", "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+      return fs.createReadStream(file).pipe(res);
+    }
+    if (req.method === "DELETE") { for (const f of [file, metaFile]) try { fs.unlinkSync(f); } catch {} return json(res, 200, { ok: true }); }
+    return json(res, 405, { error: "Método no permitido." });
+  }
   if (requestPath === "/api/tasks" && req.method === "GET") {
     const user = requireUser(req, res);if (!user) return;
     try { purgeNonLegalAnnualTasks(); } catch {} // si se ha cambiado el tipo de persona de un cliente
@@ -1401,7 +1436,10 @@ http.createServer((req, res) => {
       const existing = tasks[index];
       if (!existing) return json(res, 200, { deleted: true });
       if (user.role !== "admin" && existing.assignedId !== user.id) return json(res, 403, { error: "No puede eliminar esta tarea." });
-      tasks.splice(index, 1);saveCollection(tasksFile, tasks);return json(res, 200, { deleted: true });
+      tasks.splice(index, 1);saveCollection(tasksFile, tasks);
+      // Con la tarea se borran sus documentos adjuntos
+      try { fs.rmSync(path.join(dataDirectory, "tareas-adjuntos", crypto.createHash("sha1").update(taskId).digest("hex").slice(0, 24)), { recursive: true, force: true }); } catch {}
+      return json(res, 200, { deleted: true });
     }
     return readJson(req, 256 * 1024).then(task => {
       // Una pantalla con datos antiguos no puede volver a crear la tarea del cierre de un cliente que no es persona jurídica
