@@ -7226,3 +7226,16 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
 .folder-card:has(.cf-ojo),.folder-card:has(.dp-ojo){padding-right:58px}
 .folder-card>span:has(>strong){flex:1;min-width:0;overflow:hidden}
 .folder-card>span:has(>strong)>strong,.folder-card>span:has(>strong)>small{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Pestaña activa al plegar el menú lateral: el icono se recoloca al mismo ritmo que la barra y la unión con la página
+   (el saliente y las curvas) aparece solo cuando la barra ya está plegada, sin quedar flotando a medio camino */
+@media (min-width:761px){
+  body:not(.client-preview-mode) .sidebar:not(:hover) nav button.active{
+    transition:padding .42s cubic-bezier(.22,.8,.24,1),width 0s linear .42s,margin 0s linear .42s,border-radius 0s linear .42s!important;
+  }
+  body:not(.client-preview-mode) .sidebar:not(:hover) nav button.active::before,
+  body:not(.client-preview-mode) .sidebar:not(:hover) nav button.active::after{
+    animation:curva-espera .42s step-end both!important;
+  }
+}
+@keyframes curva-espera{from{clip-path:inset(50%)}to{clip-path:none}}
