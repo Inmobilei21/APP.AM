@@ -7046,4 +7046,31 @@ function clientBankData(client){return client?.commercialRegistry?.bank?.ibans?.
   document.addEventListener("touchend",()=>{pedir();setTimeout(pedir,300)},{passive:true});
   document.addEventListener("click",()=>setTimeout(pedir,60),true);
   pedir();
+
+  /* DIAGNÓSTICO TEMPORAL (solo administradores, solo móvil, solo en Borradores): recuadro con las medidas que hacen
+     falta para saber por qué se mueve la barra en el iPhone. Se quita en cuanto esté resuelto. */
+  const caja=document.createElement("pre");caja.className="m2-diag";caja.hidden=true;
+  caja.style.cssText="position:fixed;left:6px;right:6px;top:calc(6px + env(safe-area-inset-top));z-index:99999;margin:0;padding:6px 8px;border-radius:8px;background:rgba(10,26,63,.9);color:#fff;font:10px/1.3 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;pointer-events:none";
+  document.body.append(caja);
+  let ultimo="-";
+  document.addEventListener("scroll",e=>{const t=e.target;ultimo=t===document?"document":`${t.tagName||"?"}${t.id?"#"+t.id:""}${typeof t.className==="string"&&t.className?"."+t.className.split(" ").slice(0,2).join("."):""}`},{capture:true,passive:true});
+  const est=e=>{const s=getComputedStyle(e);return `${s.position} ov=${s.overflowX}/${s.overflowY} h=${Math.round(e.getBoundingClientRect().height)} ch=${e.clientHeight} sh=${e.scrollHeight} st=${Math.round(e.scrollTop)} tr=${s.transform==="none"?"-":"SI"} fi=${s.filter==="none"?"-":"SI"} wc=${s.willChange} co=${s.contain}`};
+  const pintar=()=>{
+    const activo=document.querySelector(".sidebar nav button.active")?.dataset.title;
+    const ver=movil()&&typeof signedInUser!=="undefined"&&signedInUser?.role==="admin"&&activo==="Borradores";
+    caja.hidden=!ver;if(!ver)return;
+    const bar=document.querySelector(".m2-barra"),r=bar?.getBoundingClientRect(),a=ancla.getBoundingClientRect(),m=document.querySelector("main");
+    const padres=[];for(let e=bar?.parentElement;e;e=e.parentElement)padres.push(e.tagName);
+    caja.textContent=[
+      `v=mb4 standalone=${navigator.standalone} screen=${screen.width}x${screen.height}`,
+      `inner=${innerWidth}x${innerHeight} vv=${Math.round(vv.width)}x${Math.round(vv.height)} off=${Math.round(vv.offsetTop)} page=${Math.round(vv.pageTop)} esc=${vv.scale.toFixed(2)}`,
+      `scrollY=${Math.round(scrollY)} scroller=${document.scrollingElement?.tagName} ultimoScroll=${ultimo}`,
+      `ancla.bottom=${Math.round(a.bottom)} barra=${r?Math.round(r.top)+"-"+Math.round(r.bottom):"no"} pos=${bar?getComputedStyle(bar).position:"-"} padres=${padres.join(">")} corr=${puesto}`,
+      `html[${document.documentElement.className}] ${est(document.documentElement)}`,
+      `body[${document.body.className}] top=${document.body.style.top||"-"} ${est(document.body)}`,
+      m?`main ${est(m)}`:"",
+      `caja.top=${Math.round(caja.getBoundingClientRect().top)}`
+    ].join("\n");
+  };
+  setInterval(pintar,400);
 })();
