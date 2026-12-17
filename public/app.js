@@ -7014,3 +7014,36 @@ function clientBankData(client){return client?.commercialRegistry?.bank?.ibans?.
   window.addEventListener("orientationchange",()=>setTimeout(()=>{alto=window.visualViewport?.height||window.innerHeight},400));
   window.visualViewport?.addEventListener("resize",()=>{const h=window.visualViewport.height;if(h>alto)alto=h;if(document.body.classList.contains("m2-teclado")&&h>alto*0.9)marcar(false)});
 })();
+/* ===== Móvil: la barra inferior no se mueve del borde de la pantalla =====
+   En el iPhone hay pantallas (Borradores) en las que lo «fijo» acaba anclado a la página y sube con ella al deslizar.
+   Un testigo invisible, fijo abajo del todo, dice dónde cree el navegador que está el borde; si no coincide con el
+   borde real de la pantalla, la barra se desplaza justo esa diferencia. Cuando todo va bien la diferencia es 0. */
+(function(){
+  const vv=window.visualViewport;if(!vv)return;
+  const movil=()=>window.matchMedia("(max-width:760px)").matches;
+  const ancla=document.createElement("i");ancla.className="m2-ancla";ancla.setAttribute("aria-hidden","true");
+  ancla.style.cssText="position:fixed;left:0;bottom:0;width:1px;height:1px;visibility:hidden;pointer-events:none";
+  document.body.append(ancla);
+  let puesto=0,pend=0;
+  const aplicar=d=>{
+    if(!d&&!puesto)return;puesto=d;
+    document.querySelectorAll(".m2-barra,body>.c2-nav").forEach(b=>{if(d)b.style.setProperty("translate",`0 ${d}px`);else b.style.removeProperty("translate")});
+  };
+  const medir=()=>{
+    pend=0;
+    // Con zoom o con el teclado abierto no se toca (la barra ya se oculta al escribir).
+    if(!movil()||Math.abs(vv.scale-1)>.01||document.body.classList.contains("m2-teclado")||vv.height<window.innerHeight*.8){aplicar(0);return}
+    if(!ancla.isConnected)document.body.append(ancla);
+    const d=Math.round(vv.offsetTop+vv.height-ancla.getBoundingClientRect().bottom);
+    aplicar(Math.abs(d)<2?0:d);
+  };
+  const pedir=()=>{if(!pend)pend=requestAnimationFrame(medir)};
+  window.addEventListener("scroll",pedir,{passive:true});
+  window.addEventListener("resize",pedir);
+  window.addEventListener("pageshow",pedir);
+  window.addEventListener("orientationchange",()=>setTimeout(pedir,400));
+  vv.addEventListener("scroll",pedir);vv.addEventListener("resize",pedir);
+  document.addEventListener("touchend",()=>{pedir();setTimeout(pedir,300)},{passive:true});
+  document.addEventListener("click",()=>setTimeout(pedir,60),true);
+  pedir();
+})();
