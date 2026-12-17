@@ -1,7 +1,7 @@
 /* Importar datos de las fichas de clientes desde el Excel del despacho («NOTIFICACIONES ELECTRÓNICAS Y FIRMAS DIGITALES»).
    Botón «Importar desde Excel» en Gestión → Clientes. Lee la hoja EMPRESAS (y la de cambios de cuenta bancaria), busca
    cada fila en las fichas por CIF o, si no, por nombre, y enseña qué se va a cambiar en cada cliente antes de guardar.
-   Por defecto solo rellena lo que está vacío en la ficha; se puede marcar «sobrescribir» para cambiar también lo que ya hay.
+   Si una empresa del Excel no tiene ficha, se crea (con su carpeta). Por defecto solo rellena lo que está vacío en la ficha; se puede marcar «sobrescribir» para cambiar también lo que ya hay.
    Columnas de EMPRESAS (fila 4 en adelante): A nombre · B F/J · C CIF · H/I NIF y nombre del representante de la firma ·
    J correos de notificaciones · K correos DEHU · O certificado asociado · P-S domicilio social · U-AF datos bancarios ·
    AA observaciones · AG/AH representante de la empresa · AI/AJ acceso al Registro · AK/AL formulario de seguridad. */
@@ -49,7 +49,7 @@
     }
     return rows.map(r => ({
       name: txt(r[0]), tipo: txt(r[1]).toUpperCase() === "F" ? "fisica" : "juridica", cif: cifOf(r[2]) || cifOf(r[19]),
-      firmaNif: cifOf(r[7]), firmaNombre: personName(r[8]), correosNotificaciones: emails(r[9]), correosDehu: emails(r[10]),
+      firmaNif: cifOf(r[7]), firmaNombre: personName(r[8]), firmaNifRaw: txt(r[7]), firmaNombreRaw: txt(r[8]), correosNotificaciones: emails(r[9]), correosDehu: emails(r[10]),
       certificado: txt(r[14]), domicilio: { address: txt(r[15]), postalCode: txt(r[16]).replace(/\D/g, "").padStart(5, "0").replace(/^0{5}$/, ""), municipality: txt(r[17]), province: txt(r[18]) },
       banco: { holder: txt(r[20]), cif: cifOf(r[21]), bic: txt(r[22]).toUpperCase(), ccc: txt(r[23]), iban: ibanOf(r[25]) || ibanOf(r[24]), name: txt(r[27]), address: txt(r[28]), postalCode: txt(r[29]).replace(/\D/g, "").padStart(5, "0").replace(/^0{5}$/, ""), municipality: txt(r[30]), province: txt(r[31]) },
       observaciones: txt(r[26]), representante: personName(r[32]), representanteNif: cifOf(r[33]),
@@ -91,15 +91,35 @@
       record.contacts.push({ name: both ? "Notificaciones electrónicas y DEHU" : row.correosDehu.includes(email) ? "Notificaciones DEHU" : "Notificaciones electrónicas", phone: "", email, primary: false });
       known.add(email);changes.push("Contacto (correo)");
     }
+    // Todos los correos van también al campo «Correos electrónicos» de la ficha, uno por línea
+    const allEmails = [...new Set([...row.correosNotificaciones, ...row.correosDehu])];
+    if (allEmails.length) {
+      const lines = String(record.emails || "").split(/[\n;,]+/).map(x => x.trim()).filter(Boolean);
+      for (const email of allEmails) if (!lines.some(line => line.toLowerCase() === email)) lines.push(email);
+      if (lines.join("\n") !== String(record.emails || "").trim()) { record.emails = lines.join("\n");if (!changes.includes("Contacto (correo)")) changes.push("Correos"); }
+    }
     // Administrador / representante: se añade como socio administrador si no está ya
-    const repName = row.representante || row.firmaNombre, repNif = row.representante ? row.representanteNif : row.firmaNif;
-    if (row.tipo === "juridica" && repName) {
+    // Administradores: los de las columnas H/I (representante de la firma digital). Si hay varios en la celda
+    // (separados por ; o /) se añaden todos. Si no hay, se usa el representante de la empresa (AG/AH).
+    const split = v => String(v || "").split(/\s*[;/\n]\s*/).map(x => x.trim()).filter(Boolean);
+    const firmaNames = split(row.firmaNombreRaw).map(personName), firmaNifs = split(row.firmaNifRaw).map(cifOf);
+    const admins = firmaNames.length ? firmaNames.map((name, i) => ({ name, nif: firmaNifs[i] || (firmaNames.length === 1 ? row.firmaNif : "") })) : row.representante ? [{ name: row.representante, nif: row.representanteNif }] : [];
+    const repName = admins[0]?.name || "", repNif = admins[0]?.nif || "";
+    if (row.tipo === "juridica" && admins.length) {
       record.partners = Array.isArray(record.partners) ? record.partners : [];
-      let partner = record.partners.find(p => (repNif && cifOf(p.dni) === repNif) || norm(p.name) === norm(repName));
-      if (!partner) { partner = { id: crypto.randomUUID(), name: repName, dni: repNif, participation: null };record.partners.push(partner);changes.push("Administrador"); }
-      else if (!partner.dni && repNif) { partner.dni = repNif;changes.push("DNI del administrador"); }
+      const found = admins.map(admin => {
+        let partner = record.partners.find(p => (admin.nif && cifOf(p.dni) === admin.nif) || norm(p.name) === norm(admin.name));
+        if (!partner) { partner = { id: crypto.randomUUID(), name: admin.name, dni: admin.nif, participation: null };record.partners.push(partner);changes.push("Administrador"); }
+        else if (!partner.dni && admin.nif) { partner.dni = admin.nif;changes.push("DNI del administrador"); }
+        return partner;
+      });
+      const partner = found[0];
       if (!record.administratorPartnerId || overwrite && record.administratorPartnerId !== partner.id) { if (record.administratorPartnerId !== partner.id) { record.administratorPartnerId = partner.id;if (!changes.includes("Administrador")) changes.push("Administrador"); } }
-      if (!record.administrationType) record.administrationType = "Administrador único";
+      if (!record.administrationType) record.administrationType = found.length > 1 ? "Administradores solidarios" : "Administrador único";
+      // Lista de administradores de la ficha (un nombre por línea)
+      const lines = String(record.administrators || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
+      for (const admin of admins) if (!lines.some(line => norm(line) === norm(admin.name))) lines.push(admin.name);
+      if (lines.join("\n") !== String(record.administrators || "").trim()) record.administrators = lines.join("\n");
     } else if (row.tipo === "fisica" && repNif && !record.representativeNif) { record.representative = repName;record.representativeNif = repNif;changes.push("Representante"); }
     return { record, changes: [...new Set(changes)], domicilio: changes.length > domicilioAntes };
   }
@@ -124,17 +144,40 @@
     shell.querySelectorAll("[data-ci-close]").forEach(b => b.addEventListener("click", close));
     let rows = [], clients = [], plan = [];
     const result = shell.querySelector("[data-ci-result]"), apply = shell.querySelector("[data-ci-apply]"), summary = shell.querySelector("[data-ci-summary]"), overwrite = shell.querySelector("[data-ci-overwrite]");
+    // Nombre válido para la ficha y su carpeta (sin puntos ni espacios al final ni caracteres que Windows no admite)
+    const cleanName = name => txt(name).replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
     const build = () => {
-      plan = rows.map(row => { const m = match(clients, row); if (!m) return { row, match: null }; const p = proposal(m.client, row, overwrite.checked); return { row, match: m, ...p, selected: p.changes.length > 0 }; });
-      const withChanges = plan.filter(p => p.match && p.changes.length), same = plan.filter(p => p.match && !p.changes.length), missing = plan.filter(p => !p.match);
-      result.innerHTML = `<div class="client-import-stats"><span><b>${rows.length}</b> filas en el Excel</span><span class="ok"><b>${withChanges.length}</b> fichas con datos nuevos</span><span><b>${same.length}</b> ya al día</span><span class="warn"><b>${missing.length}</b> sin ficha en la app</span></div>
-        ${withChanges.length ? `<div class="client-import-table"><table><thead><tr><th><input type="checkbox" data-ci-all checked aria-label="Seleccionar todas"></th><th>Cliente</th><th>Encontrado por</th><th>Se rellena</th></tr></thead><tbody>${withChanges.map(p => `<tr><td><input type="checkbox" data-ci-row="${plan.indexOf(p)}" checked></td><td><strong>${esc(p.match.client.name)}</strong><small>${esc(p.match.client.cif || p.row.cif || "")}</small></td><td>${p.match.how}</td><td>${p.changes.map(c => `<span class="client-import-chip">${esc(c)}</span>`).join("")}</td></tr>`).join("")}</tbody></table></div>` : '<p class="client-import-empty">No hay datos nuevos que añadir a las fichas.</p>'}
-        ${missing.length ? `<details class="client-import-missing"><summary>${missing.length} fila${missing.length === 1 ? "" : "s"} del Excel sin ficha en la app (no se importan)</summary><ul>${missing.map(p => `<li>${esc(p.row.name)}${p.row.cif ? ` · ${esc(p.row.cif)}` : ""}</li>`).join("")}</ul></details>` : ""}`;
-      const sync = () => { const n = plan.filter(p => p.selected).length; apply.disabled = !n; apply.textContent = n ? `Aplicar a ${n} ficha${n === 1 ? "" : "s"}` : "Aplicar"; summary.textContent = n ? "Se guardan en el servidor y las verá todo el despacho." : ""; };
+      // Una entrada por cliente: si el Excel trae varias filas de la misma empresa, se suman sobre la misma ficha
+      const working = clients.map(c => ({ ...c })), byId = new Map();
+      plan = [];
+      for (const row of rows) {
+        let m = match(working, row), create = false;
+        if (!m) {
+          const name = cleanName(row.name);if (!name) continue;
+          const blank = { id: name, name, cif: "", personType: row.tipo, periodicity: "trimestral", obligations: {}, active: true };
+          working.push(blank);m = { client: blank, how: "ficha nueva" };create = true;
+        }
+        const id = m.client.id || m.client.name, p = proposal(m.client, row, overwrite.checked || create || Boolean(byId.get(id)?.create));
+        Object.assign(m.client, p.record);
+        let entry = byId.get(id);
+        if (!entry) { entry = { row, match: m, create, record: m.client, changes: [], selected: false };byId.set(id, entry);plan.push(entry); }
+        entry.changes = [...new Set([...entry.changes, ...p.changes])];entry.record = m.client;
+        entry.selected = entry.create || entry.changes.length > 0;
+      }
+      const withChanges = plan.filter(p => !p.create && p.changes.length), same = plan.filter(p => !p.create && !p.changes.length), nuevas = plan.filter(p => p.create), listed = [...nuevas, ...withChanges];
+      result.innerHTML = `<div class="client-import-stats"><span><b>${rows.length}</b> filas en el Excel</span><span class="ok"><b>${withChanges.length}</b> fichas con datos nuevos</span><span class="warn"><b>${nuevas.length}</b> fichas nuevas</span><span><b>${same.length}</b> ya al día</span></div>
+        ${listed.length ? `<div class="client-import-table"><table><thead><tr><th><input type="checkbox" data-ci-all checked aria-label="Seleccionar todas"></th><th>Cliente</th><th>Encontrado por</th><th>Se rellena</th></tr></thead><tbody>${listed.map(p => `<tr><td><input type="checkbox" data-ci-row="${plan.indexOf(p)}" checked></td><td><strong>${esc(p.match.client.name)}</strong><small>${esc(p.match.client.cif || p.row.cif || "")}</small></td><td>${p.create ? '<span class="client-import-chip new">Ficha nueva</span>' : p.match.how}</td><td>${p.changes.map(c => `<span class="client-import-chip">${esc(c)}</span>`).join("")}</td></tr>`).join("")}</tbody></table></div>` : '<p class="client-import-empty">No hay datos nuevos que añadir a las fichas.</p>'}`;
+      const sync = () => { const n = plan.filter(p => p.selected).length, c = plan.filter(p => p.selected && p.create).length; apply.disabled = !n; apply.textContent = n ? `Aplicar a ${n} ficha${n === 1 ? "" : "s"}` : "Aplicar"; summary.textContent = n ? `${c ? `Se crean ${c} ficha${c === 1 ? "" : "s"} nueva${c === 1 ? "" : "s"} con su carpeta. ` : ""}Se guardan en el servidor y las verá todo el despacho.` : ""; };
       result.querySelectorAll("[data-ci-row]").forEach(box => box.addEventListener("change", () => { plan[Number(box.dataset.ciRow)].selected = box.checked; sync(); }));
       result.querySelector("[data-ci-all]")?.addEventListener("change", e => { result.querySelectorAll("[data-ci-row]").forEach(box => { box.checked = e.target.checked; plan[Number(box.dataset.ciRow)].selected = e.target.checked; }); sync(); });
       sync();
     };
+    // Carpeta del cliente nuevo con las subcarpetas habituales (igual que al darlo de alta a mano)
+    async function createFolders(root, name) {
+      const client = await root.getDirectoryHandle(name, { create: true }), folders = {};
+      for (const f of defaultClientFolders) folders[f] = await client.getDirectoryHandle(f, { create: true });
+      if (folders["CONTABILIDAD"]) { const year = await folders["CONTABILIDAD"].getDirectoryHandle(String(new Date().getFullYear()), { create: true }); for (const sub of ["1T", "2T", "3T", "4T", "BANCOS"]) await year.getDirectoryHandle(sub, { create: true }); }
+    }
     shell.querySelector("[data-ci-file]").addEventListener("change", async e => {
       const file = e.target.files[0];if (!file) return;
       result.innerHTML = '<p class="client-import-empty">Leyendo el Excel…</p>';
@@ -149,12 +192,18 @@
     overwrite.addEventListener("change", () => { if (rows.length) build(); });
     apply.addEventListener("click", async () => {
       const todo = plan.filter(p => p.selected);if (!todo.length) return;
-      apply.disabled = true;let done = 0, failed = [];
+      apply.disabled = true;let done = 0, created = 0, failed = [], sinCarpeta = [];
+      // Carpeta de clientes (servidor o carpeta conectada) para crear las de las fichas nuevas
+      let root = null;
+      if (todo.some(p => p.create)) { try { root = await getSavedHandle("clients-folder"); if (root && await root.requestPermission({ mode: "readwrite" }) !== "granted") root = null; } catch { root = null; } }
       for (const p of todo) {
-        summary.textContent = `Guardando ${done + 1} de ${todo.length}…`;
-        try { await saveClientMetadata(p.record); done++; } catch (error) { failed.push(`${p.match.client.name}: ${error.message}`); }
+        summary.textContent = `Guardando ${done + 1} de ${todo.length}…${p.create && root ? " (creando carpetas)" : ""}`;
+        try {
+          if (p.create) { if (root) { try { await createFolders(root, p.record.name); } catch { sinCarpeta.push(p.record.name); } } else sinCarpeta.push(p.record.name); }
+          await saveClientMetadata(p.record); done++; if (p.create) created++;
+        } catch (error) { failed.push(`${p.match.client.name}: ${error.message}`); }
       }
-      result.innerHTML = `<div class="client-import-done"><strong>${done} ficha${done === 1 ? "" : "s"} actualizada${done === 1 ? "" : "s"}</strong>${failed.length ? `<p>No se pudieron guardar:</p><ul>${failed.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : "<p>Ya puedes revisarlas en Gestión → Clientes.</p>"}</div>`;
+      result.innerHTML = `<div class="client-import-done"><strong>${done - created} ficha${done - created === 1 ? "" : "s"} actualizada${done - created === 1 ? "" : "s"}${created ? ` y ${created} nueva${created === 1 ? "" : "s"}` : ""}</strong>${failed.length ? `<p>No se pudieron guardar:</p><ul>${failed.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : "<p>Ya puedes revisarlas en Gestión → Clientes.</p>"}${sinCarpeta.length ? `<details class="client-import-missing"><summary>La ficha está creada, pero no se pudo crear la carpeta de ${sinCarpeta.length} cliente${sinCarpeta.length === 1 ? "" : "s"} (conecta la carpeta de Clientes y vuelve a importar, o créala al abrir su ficha y guardar)</summary><ul>${sinCarpeta.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}</div>`;
       summary.textContent = "";apply.hidden = true;
       if (typeof renderManagement === "function" && document.querySelector("#managementCount")) try { renderManagement(); } catch {}
     });

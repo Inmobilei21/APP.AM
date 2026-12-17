@@ -7239,3 +7239,4 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
   }
 }
 @keyframes curva-espera{from{clip-path:inset(50%)}to{clip-path:none}}
+.client-import-chip.new{background:#fff3dc;color:#8a5a00}
