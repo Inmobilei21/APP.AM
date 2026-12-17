@@ -39,7 +39,9 @@
     requestAnimationFrame(() => capa.classList.add("on"));
     const lista = capa.querySelector(".sel-lista");
     lista.querySelector(".sel-op.on")?.scrollIntoView({ block: "center" });
-    const cerrar = () => { capa.classList.remove("on"); capa.classList.add("fuera"); setTimeout(() => capa.remove(), 230); document.removeEventListener("keydown", teclas, true); };
+    // Si el buscador tiene el foco hay que soltarlo ANTES de quitar la hoja: en el iPhone, al eliminar un campo enfocado
+    // la pantalla se queda «con el teclado abierto» y todo lo fijo (la barra inferior) queda descolocado.
+    const cerrar = () => { try { capa.querySelectorAll("input").forEach(i => i.blur()); if (capa.contains(document.activeElement)) document.activeElement.blur(); } catch (_) {} capa.classList.remove("on"); capa.classList.add("fuera"); setTimeout(() => { capa.remove(); try { window.scrollTo(window.scrollX, window.scrollY); } catch (_) {} }, 230); document.removeEventListener("keydown", teclas, true); };
     const teclas = e => { if (e.key === "Escape") { e.stopPropagation(); cerrar(); } };
     document.addEventListener("keydown", teclas, true);
     capa.addEventListener("click", e => {
