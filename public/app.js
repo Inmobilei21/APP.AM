@@ -1486,7 +1486,7 @@ async function initHome(){
   tasks.textContent=String(personalTasks().filter(task=>task.status!=="done").length);workersCount.textContent=String(workers.length);
   renderHomeActivityRail();
   document.querySelector("#homeBilling")?.addEventListener("click",openBillingModal);
-  document.querySelector("#homeNewTask")?.addEventListener("click",()=>{document.querySelector('nav button[data-title="Tareas"]')?.click();setTimeout(()=>document.querySelector("#openTaskModal")?.click(),0)});
+  document.querySelector("#homeNewTask")?.addEventListener("click",()=>openTaskFormHere());
   document.querySelector("#refreshHomeNews")?.addEventListener("click",()=>loadHomeNews(true));
   document.querySelectorAll("[data-news-topic]").forEach(button=>button.addEventListener("click",()=>{activeHomeNewsTopic=button.dataset.newsTopic;document.querySelector("[data-news-topic].active")?.classList.remove("active");button.classList.add("active");renderFilteredHomeNews();bindNewsCarousel()}));
   loadHomeNews();
@@ -1616,6 +1616,14 @@ async function renderTasks(){
         <div class="task-list" data-task-list="${status.id}"></div>
       </section>`).join("")}
     </section>
+    ${taskModalMarkup()}`;
+  bindHeader();renderTaskBoard();loadSharedTasks();
+  document.querySelector("#taskScope")?.addEventListener("change",event=>{taskScope=event.target.value;renderTaskBoard()});
+  setupTaskForm();
+}
+// Formulario de tarea: se usa en el tablero de Tareas y también desde el Inicio, sin salir de él
+function taskModalMarkup(){
+  return `
     <div class="modal-shell task-modal-shell" id="taskModal" aria-hidden="true">
       <div class="modal-backdrop" data-close-task></div>
       <section class="client-modal task-modal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
@@ -1638,8 +1646,8 @@ async function renderTasks(){
         </form>
       </section>
     </div>`;
-  bindHeader();renderTaskBoard();loadSharedTasks();
-  document.querySelector("#taskScope")?.addEventListener("change",event=>{taskScope=event.target.value;renderTaskBoard()});
+}
+function setupTaskForm(){
   const modal=document.querySelector("#taskModal"),form=document.querySelector("#taskForm");
   let taskClientNames=[],taskFormSteps=[];
   const close=()=>{modal.classList.remove("open");modal.setAttribute("aria-hidden","true");form.dataset.editTaskId=""};
@@ -1696,11 +1704,13 @@ async function renderTasks(){
     renderTaskClientResults("");
     setTimeout(()=>clientInput.focus(),180);
   };
-  document.querySelector("#openTaskModal").addEventListener("click",()=>openTaskForm());
+  document.querySelector("#openTaskModal")?.addEventListener("click",()=>openTaskForm());
   const mobileTaskStage=document.querySelector("#mobileTaskStage");
-  const applyMobileTaskStage=()=>{if(window.innerWidth<=760)document.querySelectorAll(".task-column").forEach(column=>column.hidden=column.dataset.taskStatus!==mobileTaskStage.value);else document.querySelectorAll(".task-column").forEach(column=>column.hidden=false)};
-  mobileTaskStage.addEventListener("change",applyMobileTaskStage);
-  applyMobileTaskStage();
+  if(mobileTaskStage){
+    const applyMobileTaskStage=()=>{if(window.innerWidth<=760)document.querySelectorAll(".task-column").forEach(column=>column.hidden=column.dataset.taskStatus!==mobileTaskStage.value);else document.querySelectorAll(".task-column").forEach(column=>column.hidden=false)};
+    mobileTaskStage.addEventListener("change",applyMobileTaskStage);
+    applyMobileTaskStage();
+  }
   taskEditHandler=id=>{const task=getTasks().find(item=>item.id===id);if(task)openTaskForm(task)};
   function renderTaskFormSteps(){
     // Los pasos ya no se editan en el formulario (en su lugar van los documentos adjuntos); los del trabajo elegido
@@ -1789,8 +1799,16 @@ async function renderTasks(){
     saveTasks(tasks);
     // Los documentos quitados de una tarea ya guardada se borran del servidor
     taskFormRemoved.forEach(item=>apiJson(`${taskAttachmentUrl(taskId,item.id)}`,{method:"DELETE"}).catch(()=>{}));taskFormRemoved=[];
-    close();renderTaskBoard();
+    close();if(document.querySelector(".task-board"))renderTaskBoard();
   });
+  return openTaskForm;
+}
+// «Nueva tarea» desde el Inicio: el formulario se abre encima del Inicio, sin ir al apartado de Tareas
+function openTaskFormHere(){
+  if(document.querySelector(".task-board")&&document.querySelector("#openTaskModal"))return document.querySelector("#openTaskModal").click();
+  document.querySelector("#taskModal")?.remove();
+  main.insertAdjacentHTML("beforeend",taskModalMarkup());
+  setupTaskForm()();
 }
 
 
