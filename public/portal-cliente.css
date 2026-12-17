@@ -233,3 +233,4 @@ button.fz-card-cab{cursor:pointer}
 .fz-overlay header.fz-cab{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto!important}
 .fz-escaner header{display:flex!important}
 @media(max-width:760px){.fz-tabs button{font-size:10.5px;letter-spacing:-.01em}.fz-tabs{padding:5px}}
+.fz-accion em{top:-9px;left:50%;transform:translateX(-50%);font-size:8.5px;padding:2px 6px;white-space:nowrap;letter-spacing:-.01em}

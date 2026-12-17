@@ -48,7 +48,7 @@
   const sinDatos = () => vacio("Tu contabilidad todavía no está conectada", "Cuando el despacho conecte tu contabilidad verás aquí tus ventas, compras y cobros pendientes. Mientras tanto puedes escanear y enviarnos tus facturas.");
   const titulo = (t, extra = "") => `<div class="fz-titulo"><h3>${t}</h3>${extra}</div>`;
   const filaFactura = f => `<li class="fz-fila"><span class="fz-fila-ic">${svg(I.factura, 1.8)}</span><span class="fz-fila-txt"><b>${esc(f.nombre || "Sin nombre")}</b><small>${esc(f.numero || "Sin número")}</small></span><span class="fz-fila-imp"><b>${eur(f.total)}</b><small>${fecha(f.fecha)}</small></span></li>`;
-  const accion = (id, icono, texto, pronto) => `<button type="button" class="fz-accion${pronto ? " pronto" : ""}" data-fz-accion="${id}"><span>${svg(I[icono])}</span><b>${texto}</b>${pronto ? "<em>Pronto</em>" : ""}</button>`;
+  const accion = (id, icono, texto, pronto) => `<button type="button" class="fz-accion${pronto ? " pronto" : ""}" data-fz-accion="${id}"><span>${svg(I[icono])}</span><b>${texto}</b>${pronto ? "<em>Próximamente</em>" : ""}</button>`;
   const nota = d => `<p class="fz-nota">Datos de tu contabilidad del ejercicio ${d.ejercicio}${d.actualizado ? `, actualizada el ${fecha(d.actualizado)}` : ""}. Importes sin IVA en los gráficos; las facturas se muestran con IVA.</p>`;
 
   function vistaResumen(d) {
