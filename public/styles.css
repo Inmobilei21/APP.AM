@@ -7321,7 +7321,8 @@ html.unread-chat-lock,html.unread-chat-lock body{overflow:hidden!important}
   .td-models{grid-template-columns:minmax(0,1fr)!important}
   .td-shell table{max-width:none}
   .td-shell .td-table-wrap,.td-shell .td-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}
-  html,body{overscroll-behavior-x:none}
+  /* Sin rebote al llegar al principio o al final de la página */
+  html,html body{overscroll-behavior:none!important}
   .m2-barra{-webkit-transform:translateZ(0);will-change:transform}
 }
 /* El panel lateral de Borradores, cerrado, no ocupa sitio fuera de la pantalla (en el móvil ensanchaba la página) */

@@ -7040,6 +7040,9 @@ function clientBankData(client){return client?.commercialRegistry?.bank?.ibans?.
     if(!ancla.isConnected)document.body.append(ancla);
     // Si no hay ningún campo activo y aun así la pantalla dice ser más baja, el iPhone se ha quedado «con el teclado
     // abierto» sin teclado: se toma la altura real para dejar la barra abajo del todo.
+    // En el rebote del principio y del final de la página no se mide: la barra se quedaría bailando con él.
+    const tope=(document.scrollingElement||document.documentElement).scrollHeight-window.innerHeight;
+    if(window.scrollY<0||window.scrollY>tope+1)return;
     const real=vv.height<alto*.85?alto:vv.height;
     const d=Math.round(vv.offsetTop+real-ancla.getBoundingClientRect().bottom);
     aplicar(Math.abs(d)<2?0:d);
